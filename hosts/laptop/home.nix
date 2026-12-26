@@ -2,6 +2,7 @@
   config,
   inputs,
   lib,
+  pkgs,
   ...
 }: let
   utils = import ../../home/lib/utils.nix {inherit lib;};
@@ -21,6 +22,12 @@ in {
   home = {
     inherit (config.var) username;
     homeDirectory = "/home/" + config.var.username;
+
+    packages = with pkgs; [
+      gum
+      just
+      yq-go
+    ];
 
     persistence."/persist" = lib.mkIf (config.var.impermanenceEnabled or false) {
       directories = [

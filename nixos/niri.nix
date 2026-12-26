@@ -14,7 +14,10 @@ in {
   # Suzuha owns terminal palettes. Disable the system-wide Base16 Fish hook
   # as well as the Home Manager target: either hook resets new terminals.
   stylix.targets.fish.enable = false;
-  environment.systemPackages = [pkgs.xwayland-satellite];
+  environment.systemPackages = with pkgs; [
+    wl-mirror
+    xwayland-satellite
+  ];
   environment.variables = {
     NIXOS_OZONE_WL = "1";
     MOZ_ENABLE_WAYLAND = "1";
