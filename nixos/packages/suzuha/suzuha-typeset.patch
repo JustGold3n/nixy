@@ -1,0 +1,195 @@
+--- a/cli/template/example/suzuha/fonts.rs
++++ b/cli/template/example/suzuha/fonts.rs
+@@ -1,5 +1,5 @@
+ // the family names fontconfig knows
+-pub const BODY: &str = "Poppins";
++pub const BODY: &str = "@uiFont@";
+ pub const NERD: &str = "JetBrainsMono Nerd Font";
+ pub const SYMBOLS: &str = "Symbols Nerd Font";
+ pub const MATERIAL: &str = "Material Design Icons";
+--- a/cli/template/example/suzuha/integrations/gtk.css
++++ b/cli/template/example/suzuha/integrations/gtk.css
+@@ -38,13 +38,6 @@
+   box-shadow: none;
+ }
+ 
+-/* the settings window's typeface, which everything inside a window inherits */
+-window,
+-tooltip,
+-popover {
+-  font-family: "Poppins", sans-serif;
+-}
+-
+ .monospace,
+ textview.monospace {
+   font-family: monospace;
+--- a/cli/template/example/suzuha/overlay/launcher.rs
++++ b/cli/template/example/suzuha/overlay/launcher.rs
+@@ -4,6 +4,9 @@
+ 
+ #[cfg(test)]
+ mod wallpaper_tests;
++
++#[cfg(test)]
++mod typography_tests;
+ 
+ use std::cell::{Cell, RefCell};
+ 
+@@ -35,6 +38,7 @@
+ 
+ const ROW_HEIGHT: f32 = 60.0;
+ const FIELD_HEIGHT: f32 = 46.0;
++const CLEAR_WARNING: &str = "Delete all clipboard history? This cannot be undone.";
+ 
+ const RADIUS: f32 = 30.0;
+ const INNER_RADIUS: f32 = 12.0;
+@@ -91,12 +95,14 @@
+ 
+     let full_width = Settings::read().number("launcher_width").min(screen.width - 80.0);
+     let width = full_width * (CLOSED_WIDTH + (1.0 - CLOSED_WIDTH) * progress);
+-
+-    let rows = visible_rows(screen, entries.len()).max(1);
++    let confirming = overlay.clipboard_mode && clipboard::confirming_clear();
++    let fixed_height = FIXED_HEIGHT + field_height(theme, width, confirming) - FIELD_HEIGHT;
++
++    let rows = visible_rows(screen, entries.len(), fixed_height).max(1);
+ 
+     ROWS_SHOWN.set(rows);
+ 
+-    let height = follow_height(FIXED_HEIGHT + rows as f32 * ROW_HEIGHT);
++    let height = follow_height(fixed_height + rows as f32 * ROW_HEIGHT);
+ 
+     let hidden = height + HIDDEN_MARGIN;
+ 
+@@ -115,7 +121,7 @@
+     };
+ 
+     // as tall as it can ever grow, so the window keeps its size while results change
+-    let tallest = FIXED_HEIGHT + max_rows(screen) as f32 * ROW_HEIGHT;
++    let tallest = fixed_height + max_rows(screen, fixed_height) as f32 * ROW_HEIGHT;
+ 
+     let reach_height = tallest - EDGE_OVERLAP + liquid::CONNECTION;
+     let reach_width = full_width + liquid::CONNECTION * 2.0;
+@@ -141,16 +147,32 @@
+ }
+ 
+ // the rows the settings ask for, as many as fit on the screen
+-fn max_rows(screen: Region) -> usize {
++fn max_rows(screen: Region, fixed_height: f32) -> usize {
+     let wanted = Settings::read().number("launcher_rows") as usize;
+ 
+-    let fitting = ((screen.height - 60.0 - FIXED_HEIGHT) / ROW_HEIGHT).floor() as usize;
++    let fitting = ((screen.height - 60.0 - fixed_height) / ROW_HEIGHT).floor() as usize;
+ 
+     wanted.min(fitting).max(1)
+ }
+ 
+-fn visible_rows(screen: Region, count: usize) -> usize {
+-    count.min(max_rows(screen))
++fn visible_rows(screen: Region, count: usize, fixed_height: f32) -> usize {
++    count.min(max_rows(screen, fixed_height))
++}
++
++fn warning(theme: &Theme) -> Text {
++    Text::new(CLEAR_WARNING)
++        .size(14.0)
++        .font(fonts::BODY)
++        .color(theme.text)
++        .wrap()
++}
++
++fn field_height(theme: &Theme, width: f32, confirming: bool) -> f32 {
++    if !confirming {
++        return FIELD_HEIGHT;
++    }
++    let text_width = (width - PADDING.left - PADDING.right - 28.0).max(1.0);
++    FIELD_HEIGHT.max(warning(theme).height_in(text_width) + 16.0)
+ }
+ 
+ fn content(
+@@ -162,30 +184,25 @@
+ ) -> Rectangle {
+     let inner_width = width - PADDING.left - PADDING.right;
+     let confirming = overlay.clipboard_mode && clipboard::confirming_clear();
+-
+-    let list_height = height - FIXED_HEIGHT;
++    let field_height = field_height(theme, width, confirming);
++
++    let list_height = (height - FIXED_HEIGHT - field_height + FIELD_HEIGHT).max(0.0);
+ 
+     let field = Rectangle::new()
+         .width(inner_width)
+-        .height(FIELD_HEIGHT)
++        .height(field_height)
+         .radius(INNER_RADIUS)
+         .fill(if confirming { amane::Color::TRANSPARENT } else { crate::glass::card(&theme) })
+         .padding(Padding {
+-            top: 0.0,
++            top: if confirming { 8.0 } else { 0.0 },
+             right: 14.0,
+-            bottom: 0.0,
++            bottom: if confirming { 8.0 } else { 0.0 },
+             left: 14.0,
+         })
+         .align_child(Start, Center);
+ 
+     let field = if confirming {
+-        field.child(
+-            Text::new("Delete all clipboard history? This cannot be undone.")
+-                .size(14.0)
+-                .font(fonts::BODY)
+-                .color(theme.text)
+-                .elide(),
+-        )
++        field.child(warning(theme))
+     } else {
+         field.child(
+             TextInput::new(INPUT)
+--- a/cli/template/example/suzuha/overlay/utility/notifications.rs
++++ b/cli/template/example/suzuha/overlay/utility/notifications.rs
+@@ -302,7 +302,7 @@
+ 
+     if style.popup {
+         let app = Text::new(notification.app_name())
+-            .size(9.0)
++            .size(11.0)
+             .font(fonts::BODY)
+             .weight(Weight::SemiBold)
+             .color(theme.accent)
+@@ -317,7 +317,7 @@
+ 
+     if !body.trim().is_empty() {
+         let body = Text::new(body)
+-            .size(11.0)
++            .size(13.0)
+             .font(fonts::BODY)
+             .color(theme.muted_text)
+             .wrap()
+@@ -331,7 +331,7 @@
+         let received = Clock::read().hours_minutes(notification.received());
+ 
+         let source = Text::new(format!("{}  •  {received}", notification.app_name()))
+-            .size(9.0)
++            .size(11.0)
+             .font(fonts::BODY)
+             .color(theme.secondary_text)
+             .elide();
+@@ -494,7 +494,7 @@
+         let amount = motion::fade(&hover_name, fade_target(overlay, &hover_name));
+ 
+         let label = Text::new(action.label())
+-            .size(10.0)
++            .size(12.0)
+             .font(fonts::BODY)
+             .weight(Weight::SemiBold)
+             .color(theme.text);
+--- a/cli/template/example/suzuha/overlay/calendar/events.rs
++++ b/cli/template/example/suzuha/overlay/calendar/events.rs
+@@ -191,6 +191,7 @@
+                 Text::new(message)
+                     .wrap()
+                     .max_lines(4)
++                    .elide()
+                     .font(fonts::BODY)
+                     .size(12.0)
+                     .color(if events.error.is_some() {

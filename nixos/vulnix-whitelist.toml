@@ -1,0 +1,28 @@
+# Only verified matches to different projects belong here. Keep each rule
+# scoped to both the Nix package name and specific CVEs.
+
+["shellcheck"]
+cve = ["CVE-2021-28794"]
+comment = "Affects the unofficial VS Code extension, not the ShellCheck CLI."
+issue_url = "https://github.com/vscode-shellcheck/vscode-shellcheck/pull/181"
+
+["snappy"]
+cve = ["CVE-2023-28115", "CVE-2023-41330"]
+comment = "Affects KnpLabs' PHP PDF library, not Google's C++ compression library."
+issue_url = [
+  "https://github.com/KnpLabs/snappy/security/advisories/GHSA-gq6w-q6wh-jggc",
+  "https://github.com/KnpLabs/snappy/security/advisories/GHSA-92rv-4j2h-8mjj",
+]
+
+["vhs"]
+cve = ["CVE-2021-28381"]
+comment = "Affects the TYPO3 VHS extension, not Charmbracelet's terminal recorder."
+issue_url = "https://news.typo3.com/security/advisory/typo3-ext-sa-2021-001"
+
+["zlib"]
+cve = ["CVE-2026-27820", "CVE-2023-6992"]
+comment = "Affects the Ruby zlib gem and Cloudflare's zlib fork, not upstream C zlib."
+issue_url = [
+  "https://www.ruby-lang.org/en/news/2026/03/05/buffer-overflow-zlib-cve-2026-27820/",
+  "https://github.com/cloudflare/zlib/security/advisories/GHSA-vww9-j87r-4cqh",
+]

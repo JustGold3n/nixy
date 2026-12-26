@@ -1,4 +1,5 @@
 {
+  inputs,
   pkgs,
   pkgs-unstable,
   config,
@@ -25,11 +26,11 @@
     imagemagick # Image manipulation tool
     chafa # Image to ANSI/Unicode converter and more.
     pkgs-unstable.yt-dlp
+    exiftool
 
-    (pkgs.callPackage ../../../nixos/packages/codex {})
+    (pkgs.callPackage ../../../nixos/packages/codex {inherit inputs;})
     pkgs-unstable.graphify
     # Just cool
-    tty-solitaire
     bastet
     peaclock
     cbonsai

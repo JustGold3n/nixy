@@ -1,0 +1,23 @@
+--- a/serveur/ponts.go
++++ b/serveur/ponts.go
+@@ -480,6 +480,7 @@
+ 		srv.surMessage(p.svc, ligne)
+ 		// iOS push (apns.go): before the cache, which tells an update from a new message.
+ 		srv.push.surMessage(p, ligne)
++		srv.notifierBureau(p, ligne)
+ 		p.cache.message(ligne)
+ 	case "conversations":
+ 		archive := tete.Folder == "archive"
+--- a/serveur/clients.go
++++ b/serveur/clients.go
+@@ -44,6 +44,10 @@
+ 	clients map[*Client]struct{}
+ 	ponts   map[string]*Pont
+ 	marques Marques // under mu; see marques.go
++
++	// The cache only tracks loaded threads; remember other live messages too.
++	bureauVus   map[string]bool
++	bureauOrdre []string
+ 
+ 	empreinte string
+ 	racines   []racine

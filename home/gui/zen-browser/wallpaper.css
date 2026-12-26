@@ -11,6 +11,8 @@
   --zen-colors-tertiary: -moz-dialog !important;
   --zen-colors-border: color-mix(in srgb, var(--zen-primary-color) 35%, -moz-dialog) !important;
   --zen-dialog-background: -moz-dialog !important;
+  --zen-glance-button-background-base: -moz-dialog !important;
+  --zen-glance-button-hover-background: var(--zen-colors-primary) !important;
   --zen-urlbar-background: Field !important;
   --zen-themed-toolbar-bg: -moz-dialog !important;
   --zen-themed-toolbar-bg-transparent: -moz-dialog !important;

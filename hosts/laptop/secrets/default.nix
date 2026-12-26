@@ -1,16 +1,13 @@
-# Those are my secrets, encrypted with sops
-# You shouldn't import this file, unless you edit it
 {
   pkgs,
   config,
+  lib,
   ...
 }: let
   username = config.var.username;
   home = "/home/${username}";
 in {
   sops = {
-    # User password secrets must be available before activation restores
-    # per-user bind mounts. Read the persistent backing file directly.
     age.keyFile =
       if config.var.impermanenceEnabled
       then "/persist${home}/.config/sops/age/keys.txt"
@@ -32,6 +29,10 @@ in {
       };
       keepass = {
         owner = username;
+      };
+      openai-api-key = {
+        owner = username;
+        mode = "0600";
       };
     };
   };

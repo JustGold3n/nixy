@@ -1,0 +1,316 @@
+--- a/cli/template/example/suzuha/bar/center.rs
++++ b/cli/template/example/suzuha/bar/center.rs
+@@ -217,18 +217,26 @@
+ }
+ 
+ // "09:05 PM  •  Tuesday, 29 Sep 2026", plain text with 8px in front, no pill
+-fn clock(theme: &Theme) -> Row {
++fn clock(theme: &Theme) -> Rectangle {
+     let clock = Clock::read();
+ 
+     let seconds = Settings::read().flag("clock_seconds");
+ 
+     let text = format!("{}  •  {}", clock.time(seconds), clock.date());
+ 
+-    Row::new(children![
+-        Rectangle::new().width(8.0).height(1.0),
+-        pill::label(&text, 15.0, theme.text),
+-    ])
+-    .align(Center)
++    let label = pill::label(&text, 15.0, theme.text);
++    let width = 8.0 + measure(&label);
++
++    Rectangle::new()
++        .width(width)
++        .height(super::ITEM_HEIGHT)
++        .cursor(Pointer)
++        .on_click(|_| Overlay::toggle_calendar())
++        .align_child(Start, Center)
++        .child(Row::new(children![
++            Rectangle::new().width(8.0).height(1.0),
++            label,
++        ]).align(Center))
+ }
+ 
+ fn scroll_volume(scroll: Scroll) {
+--- a/cli/template/example/suzuha/main.rs
++++ b/cli/template/example/suzuha/main.rs
+@@ -69,6 +69,10 @@
+         .ipc("clipboard", overlay::launcher::clipboard_ipc)
+         .ipc("utility", overlay::utility::ipc)
+         .ipc("control", overlay::control_center::ipc)
++        .ipc("calendar", |_| {
++            overlay::Overlay::toggle_calendar();
++            String::from("ok")
++        })
+         .ipc("settings", settings::ipc)
+         .ipc("power", |_| {
+             overlay::Overlay::toggle_power_menu();
+--- a/cli/template/example/suzuha/overlay/calendar.rs
++++ b/cli/template/example/suzuha/overlay/calendar.rs
+@@ -3,9 +3,11 @@
+     Weight, Widget, children,
+ };
+ 
+-use super::{hover, hovered};
++use super::utility::{hover, hovered};
++use super::{PanelView, Region};
+ use crate::clock::{self, Clock};
+ use crate::fonts;
++use crate::liquid::{self, Blob};
+ use crate::motion::{self, DEFAULT_SPATIAL};
+ use crate::overlay::Overlay;
+ use crate::theme::Theme;
+@@ -42,6 +44,50 @@
+ 
+ const PREVIOUS_ICON: &str = "󰁍";
+ const NEXT_ICON: &str = "󰁔";
++
++// The calendar hangs below the center date, using the shell's existing panel motion.
++pub fn panel(overlay: &Overlay, theme: &Theme, screen: Region) -> Option<PanelView> {
++    let progress = overlay.calendar.progress.value();
++
++    if progress <= 0.001 {
++        return None;
++    }
++
++    const EDGE: f32 = 40.0;
++    const INSET: f32 = 16.0;
++    let width = 320.0_f32.min(screen.width - INSET * 2.0);
++    let height = HEIGHT + EDGE + INSET * 2.0;
++    let x = (screen.width - width) / 2.0;
++    let y = -EDGE - (height + 32.0) * (1.0 - progress);
++
++    let content = Rectangle::new()
++        .width(width)
++        .height(height)
++        .padding(Padding {
++            top: EDGE + INSET,
++            right: INSET,
++            bottom: INSET,
++            left: INSET,
++        })
++        .on_hover(Overlay::hover_calendar)
++        .child(view(overlay, theme, width - INSET * 2.0));
++
++    let blob = Blob::new(x, y, width, height).radius(30.0).child(content);
++    let input = Region {
++        x,
++        y,
++        width,
++        height,
++    };
++    let reach = Region {
++        x: x - liquid::CONNECTION,
++        y: 0.0,
++        width: width + liquid::CONNECTION * 2.0,
++        height: height - EDGE + liquid::CONNECTION,
++    };
++
++    Some(PanelView { blob, input, reach })
++}
+ 
+ // one day in the grid
+ struct Day {
+@@ -345,3 +391,24 @@
+                 .color(theme.text),
+         )
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn month_navigation_preserves_leap_days_and_year_boundaries() {
++        let leap = days((2024, 2, 29), 2024, 2);
++        assert_eq!(leap.len(), ROWS * 7);
++        let today = leap.iter().find(|day| day.today).unwrap();
++        assert_eq!(today.number, 29);
++        assert!(today.this_month);
++        assert_eq!(leap.iter().filter(|day| day.this_month).count(), 29);
++
++        let january = days((2026, 12, 31), 2027, 1);
++        let today = january.iter().find(|day| day.today).unwrap();
++        assert_eq!(today.number, 31);
++        assert!(!today.this_month);
++        assert_eq!(january.iter().filter(|day| day.this_month).count(), 31);
++    }
++}
+--- a/cli/template/example/suzuha/overlay/dismiss.rs
++++ b/cli/template/example/suzuha/overlay/dismiss.rs
+@@ -14,7 +14,8 @@
+     let open = overlay.power_menu.shown
+         || overlay.control_center.shown
+         || overlay.launcher.shown
+-        || overlay.utility.shown;
++        || overlay.utility.shown
++        || overlay.calendar.shown;
+ 
+     drop(overlay);
+ 
+@@ -42,6 +43,7 @@
+     overlay.power_menu.hide();
+     overlay.control_center.hide();
+     overlay.launcher.hide();
++    overlay.calendar.hide();
+ 
+     utility::close(&mut overlay);
+ }
+--- a/cli/template/example/suzuha/overlay/launcher.rs
++++ b/cli/template/example/suzuha/overlay/launcher.rs
+@@ -396,6 +396,7 @@
+ 
+ // opens at the top of the list, on an empty search unless the last one is remembered
+ fn show(overlay: &mut Overlay) {
++    overlay.calendar.hide();
+     let was_clipboard = overlay.clipboard_mode;
+     overlay.clipboard_mode = false;
+     overlay.power_menu.hide();
+--- a/cli/template/example/suzuha/overlay/state.rs
++++ b/cli/template/example/suzuha/overlay/state.rs
+@@ -38,6 +38,8 @@
+     pub sessions: Vec<String>,
+ 
+     pub utility: Panel,
++
++    pub calendar: Panel,
+ 
+     pub page: Page,
+ 
+@@ -93,6 +95,7 @@
+             scroll: motion::spatial(0.0, LIST_DURATION),
+             sessions: Vec::new(),
+             utility: Panel::new(),
++            calendar: Panel::new(),
+             page: Page::Notifications,
+             hovered: None,
+             password_for: None,
+@@ -118,6 +121,8 @@
+ 
+         let mut overlay = Self::write();
+ 
++        overlay.calendar.hide();
++
+         overlay.launcher.hide();
+         overlay.control_center.hide();
+         utility::close(&mut overlay);
+@@ -131,6 +136,8 @@
+     pub fn toggle_utility() {
+         let mut overlay = Self::write();
+ 
++        overlay.calendar.hide();
++
+         overlay.launcher.hide();
+         overlay.power_menu.hide();
+         overlay.control_center.hide();
+@@ -148,11 +155,35 @@
+ 
+     pub fn toggle_control_center() {
+         let mut overlay = Self::write();
++
++        overlay.calendar.hide();
+ 
+         overlay.launcher.hide();
+         overlay.power_menu.hide();
+         utility::close(&mut overlay);
+         overlay.control_center.toggle();
++    }
++
++    pub fn toggle_calendar() {
++        let mut overlay = Self::write();
++
++        overlay.launcher.hide();
++        overlay.power_menu.hide();
++        overlay.control_center.hide();
++        utility::close(&mut overlay);
++        overlay.calendar.toggle();
++    }
++
++    pub fn hover_calendar(inside: bool) {
++        let mut overlay = Self::write();
++
++        overlay.calendar.hovered = inside;
++
++        if inside {
++            overlay.calendar.was_hovered = true;
++        }
++
++        overlay.dismiss_if_left();
+     }
+ 
+     pub fn hover_control_center(inside: bool) {
+@@ -230,7 +261,7 @@
+ 
+         let typing = self.password_for.is_some();
+ 
+-        let mut panels = vec![&mut self.power_menu, &mut self.control_center];
++        let mut panels = vec![&mut self.power_menu, &mut self.control_center, &mut self.calendar];
+ 
+         if !typing {
+             panels.push(&mut self.utility);
+--- a/cli/template/example/suzuha/overlay/utility.rs
++++ b/cli/template/example/suzuha/overlay/utility.rs
+@@ -1,7 +1,6 @@
+ mod battery_care;
+ mod bluetooth;
+ mod brightness;
+-mod calendar;
+ mod header;
+ pub mod notifications;
+ mod record;
+@@ -101,7 +100,7 @@
+ }
+ 
+ fn content(overlay: &Overlay, theme: &Theme, height: f32) -> Rectangle {
+-    let fixed = tabs::HEIGHT + brightness::HEIGHT + calendar::HEIGHT + GAP * 3.0;
++    let fixed = tabs::HEIGHT + brightness::HEIGHT + GAP * 2.0;
+ 
+     let pages_height = height - PADDING.top - PADDING.bottom - fixed;
+ 
+@@ -109,7 +108,6 @@
+         tabs::view(overlay, theme, INNER_WIDTH),
+         brightness::view(overlay, theme, INNER_WIDTH),
+         pages(overlay, theme, pages_height),
+-        calendar::view(overlay, theme, INNER_WIDTH),
+     ])
+     .gap(GAP);
+ 
+--- a/cli/template/example/suzuha/overlay.rs
++++ b/cli/template/example/suzuha/overlay.rs
+@@ -1,3 +1,4 @@
++pub mod calendar;
+ pub mod control_center;
+ pub mod launcher;
+ pub mod dismiss;
+@@ -64,6 +65,10 @@
+         }
+     }
+ 
++    if let Some(panel) = calendar::panel(&overlay, &theme, screen) {
++        panels.push(panel);
++    }
++
+     if let Some(panel) = control_center::view(&overlay, &theme, screen) {
+         panels.push(panel);
+     }
+@@ -88,7 +93,7 @@
+      */
+     let keyboard = if overlay.power_menu.shown || overlay.launcher.shown || utility::wants_keyboard(&overlay) {
+         Keyboard::Exclusive
+-    } else if overlay.utility.shown {
++    } else if overlay.utility.shown || overlay.calendar.shown {
+         Keyboard::OnDemand
+     } else {
+         Keyboard::None
+@@ -152,6 +157,10 @@
+ 
+ // only one panel is out at a time, so only one of these acts on the key
+ fn key_pressed(key: Key) {
++    if key == Key::Escape {
++        Overlay::write().calendar.hide();
++    }
++
+     power_menu::key_pressed(key);
+     launcher::key_pressed(key);
+     utility::key_pressed(key);

@@ -12,10 +12,10 @@
     ../../nixos/laptop-power.nix
     ../../nixos/fonts.nix
     ../../nixos/fingerprint.nix
+    ../../nixos/hardware-updates.nix
     ../../nixos/home-manager.nix
     ../../nixos/nix.nix
-    #../../nixos/lanzaboot.nix # CHANGEME: Remove this line and uncomment the next one if you don't want to setup secure boot
-    ../../nixos/systemd-boot.nix
+    ../../nixos/lanzaboot.nix # CHANGEME: Replace with systemd-boot.nix to disable Secure Boot signing.
     ../../nixos/tuigreet.nix
     ../../nixos/autologin.nix # Keep automatic desktop login after LUKS unlock.
     ../../nixos/users.nix

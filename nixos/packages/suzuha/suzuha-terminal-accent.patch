@@ -1,0 +1,18 @@
+--- a/cli/template/example/suzuha/integrations/terminal.rs
++++ b/cli/template/example/suzuha/integrations/terminal.rs
+@@ -76,7 +76,7 @@
+             theme.danger,
+             theme.success,
+             yellow,
+-            blue,
++            theme.accent,
+             magenta,
+             cyan,
+             theme.text,
+@@ -187,3 +187,6 @@
+ 
+     amane::spawn(&script);
+ }
++
++#[cfg(test)]
++mod tests;

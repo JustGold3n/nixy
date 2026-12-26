@@ -1,0 +1,81 @@
+--- a/pont-ig/main.go
++++ b/pont-ig/main.go
+@@ -61,10 +61,10 @@
+ }
+ 
+ type Message struct {
+-	ID   string `json:"id"`
+-	Conv string `json:"conv"`
+-	Text string `json:"text"`
+-	Edited bool `json:"edited,omitempty"`
++	ID     string `json:"id"`
++	Conv   string `json:"conv"`
++	Text   string `json:"text"`
++	Edited bool   `json:"edited,omitempty"`
+ 	// A known service message (« deleted »…): the client shows its
+ 	// text in its own language (PROTOCOLE.md §5.14).
+ 	System string `json:"system,omitempty"`
+@@ -105,6 +105,7 @@
+ 
+ type Cmd struct {
+ 	Cmd      string            `json:"cmd"`
++	Auto     bool              `json:"auto"`
+ 	Conv     string            `json:"conv"`
+ 	Text     string            `json:"text"`
+ 	Count    int64             `json:"count"`
+--- a/pont-ig/pont.go
++++ b/pont-ig/pont.go
+@@ -975,12 +975,8 @@
+ 		emit("messages", map[string]any{"conv": conv, "items": []Message{}, "older": cmd.Before != "", "more": false})
+ 		return
+ 	}
+-	// First time the thread is opened since startup: the most recent page,
+-	// to fill in whatever arrived while Jasette was closed.
+-	p.mu.Lock()
+-	_, dejaVu := p.loaded[conv]
+-	p.mu.Unlock()
+-	if cmd.Before == "" && !dejaVu {
++	// Desktop requests can catch up on updates missed by the live socket.
++	if p.beginLatestFetch(cmd, c, time.Now()) {
+ 		if err := p.fetchLatest(conv, c); err != nil {
+ 			log.Warn().Err(err).Str("fil", conv).Msg("messages récents")
+ 		}
+@@ -1031,6 +1027,22 @@
+ 		}
+ 	}
+ 	return m
++}
++
++// Fetch the latest page on the first load and again for a desktop request
++// after the cooldown. Automatic preloads keep using the loaded history.
++func (p *Pont) beginLatestFetch(cmd Cmd, c *convState, now time.Time) bool {
++	if cmd.Before != "" {
++		return false
++	}
++	p.mu.Lock()
++	defer p.mu.Unlock()
++	_, loaded := p.loaded[cmd.Conv]
++	if p.cli == nil || (cmd.Auto && loaded) || now.Sub(c.lastLatestFetch) < 30*time.Second {
++		return false
++	}
++	c.lastLatestFetch = now
++	return true
+ }
+ 
+ // The most recent page of a thread (with the thread's info).
+--- a/pont-ig/store.go
++++ b/pont-ig/store.go
+@@ -130,9 +130,10 @@
+ 	ReadOnly     bool    `json:"read_only,omitempty"`
+ 	NoMore       bool    `json:"no_more,omitempty"` // the start of the thread has been reached
+ 	// The last known message (for the preview).
+-	LastText   string `json:"last_text,omitempty"`
+-	LastFromMe bool   `json:"last_from_me,omitempty"`
+-	LastTime   int64  `json:"last_time,omitempty"`
++	LastText        string    `json:"last_text,omitempty"`
++	LastFromMe      bool      `json:"last_from_me,omitempty"`
++	LastTime        int64     `json:"last_time,omitempty"`
++	lastLatestFetch time.Time // Session-local throttle, protected by p.mu.
+ }
+ 
+ type contact struct {

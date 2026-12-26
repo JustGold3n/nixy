@@ -1,0 +1,212 @@
+--- a/pont-wa/main.go
++++ b/pont-wa/main.go
+@@ -75,6 +75,7 @@
+ 	ID   string `json:"id"`
+ 	Conv string `json:"conv"`
+ 	Text string `json:"text"`
++	Edited bool `json:"edited,omitempty"`
+ 	// A known service message ("deleted"…): the client shows its
+ 	// text in its own language (PROTOCOLE.md §5.14).
+ 	System string `json:"system,omitempty"`
+@@ -330,6 +331,8 @@
+ 			go p.listConversations(int(n), cmd.Folder == "archive")
+ 		case "messages":
+ 			go p.messages(cmd)
++		case "edit":
++			go p.edit(cmd)
+ 		case "send":
+ 			go p.send(cmd)
+ 		case "send_media":
+--- a/pont-signal/main.go
++++ b/pont-signal/main.go
+@@ -71,6 +71,7 @@
+ 	ID   string `json:"id"`
+ 	Conv string `json:"conv"`
+ 	Text string `json:"text"`
++	Edited bool `json:"edited,omitempty"`
+ 	// A known service message ("deleted"…): the client shows its
+ 	// text in its own language (PROTOCOLE.md §5.14).
+ 	System string `json:"system,omitempty"`
+@@ -313,6 +314,8 @@
+ 			go p.messages(cmd)
+ 		case "react":
+ 			go p.sendReaction(cmd)
++		case "edit":
++			go p.edit(cmd)
+ 		case "send":
+ 			go p.send(cmd)
+ 		case "send_media":
+--- a/pont-telegram/main.go
++++ b/pont-telegram/main.go
+@@ -101,6 +101,7 @@
+ 	ID   string `json:"id"`
+ 	Conv string `json:"conv"`
+ 	Text string `json:"text"`
++	Edited bool `json:"edited,omitempty"`
+ 	// A known service message ("deleted"…): the client shows its
+ 	// text in its own language (PROTOCOLE.md §5.14).
+ 	System string `json:"system,omitempty"`
+@@ -368,6 +369,8 @@
+ 			go p.listConversations(int(n), cmd.Folder == "archive")
+ 		case "messages":
+ 			go p.messages(cmd)
++		case "edit":
++			go p.edit(cmd)
+ 		case "send":
+ 			go p.send(cmd)
+ 		case "send_media":
+--- a/pont-meta/main.go
++++ b/pont-meta/main.go
+@@ -65,6 +65,7 @@
+ 	ID   string `json:"id"`
+ 	Conv string `json:"conv"`
+ 	Text string `json:"text"`
++	Edited bool `json:"edited,omitempty"`
+ 	// A known service message (« deleted »…): the client shows its
+ 	// text in its own language (PROTOCOLE.md §5.14).
+ 	System string `json:"system,omitempty"`
+@@ -325,6 +326,8 @@
+ 			go p.messages(cmd)
+ 		case "react":
+ 			go p.sendReaction(cmd)
++		case "edit":
++			go p.edit(cmd)
+ 		case "send":
+ 			go p.vueChiffree(cmd.Conv, cmd.Auto)
+ 			go p.send(cmd)
+--- a/pont-ig/main.go
++++ b/pont-ig/main.go
+@@ -64,6 +64,7 @@
+ 	ID   string `json:"id"`
+ 	Conv string `json:"conv"`
+ 	Text string `json:"text"`
++	Edited bool `json:"edited,omitempty"`
+ 	// A known service message (« deleted »…): the client shows its
+ 	// text in its own language (PROTOCOLE.md §5.14).
+ 	System string `json:"system,omitempty"`
+@@ -303,6 +304,8 @@
+ 			go p.messages(cmd)
+ 		case "react":
+ 			go p.sendReaction(cmd)
++		case "edit":
++			go p.edit(cmd)
+ 		case "send":
+ 			go p.send(cmd)
+ 		case "send_media":
+--- a/pont-discord/main.go
++++ b/pont-discord/main.go
+@@ -97,6 +97,7 @@
+ 	ID   string `json:"id"`
+ 	Conv string `json:"conv"`
+ 	Text string `json:"text"`
++	Edited bool `json:"edited,omitempty"`
+ 	// A known service message ("deleted"…): the client shows its
+ 	// text in its own language (PROTOCOLE.md §5.14).
+ 	System string `json:"system,omitempty"`
+@@ -347,6 +348,8 @@
+ 			go p.listConversations(cmd.Folder == "archive")
+ 		case "messages":
+ 			go p.messages(cmd)
++		case "edit":
++			go p.edit(cmd)
+ 		case "send":
+ 			go p.send(cmd)
+ 		case "send_media":
+--- a/pont-wa/events.go
++++ b/pont-wa/events.go
+@@ -169,6 +169,7 @@
+ 		case waE2E.ProtocolMessage_MESSAGE_EDIT:
+ 			if r := p.getMsg(pm.GetKey().GetID()); r != nil {
+ 				if body := plainText(pm.GetEditedMessage()); body != "" {
++					r.Edited = true
+ 					r.Body = body
+ 					r.Text = body
+ 					if r.ReplyText != "" {
+--- a/pont-signal/events.go
++++ b/pont-signal/events.go
+@@ -101,7 +101,7 @@
+ 		if nr == nil {
+ 			return
+ 		}
+-		target.Text = nr.Text
++		target.Text, target.Edited = nr.Text, true
+ 		if len(nr.Attachments) > 0 {
+ 			target.Attachments, target.Media = nr.Attachments, nr.Media
+ 		}
+--- a/pont-telegram/events.go
++++ b/pont-telegram/events.go
+@@ -392,6 +392,7 @@
+ 	}
+ 	r := &msgRow{
+ 		Message: Message{
++			Edited: m.EditDate != 0,
+ 			ID:     msgKey(conv, m.ID),
+ 			Conv:   conv,
+ 			FromMe: m.Out,
+--- a/pont-meta/e2ee.go
++++ b/pont-meta/e2ee.go
+@@ -312,7 +312,7 @@
+ 		}
+ 		if edit := content.GetEditMessage(); edit != nil {
+ 			if r := p.getMsg(edit.GetKey().GetID()); r != nil {
+-				r.Text = p.waText(edit.GetMessage())
++				r.Text, r.Edited = p.waText(edit.GetMessage()), true
+ 				p.putMsg(r)
+ 				p.emitMsg(r, false)
+ 			}
+--- a/pont-meta/tables.go
++++ b/pont-meta/tables.go
+@@ -298,7 +298,7 @@
+ 	// Edits to already-known messages.
+ 	for _, e := range tbl.LSEditMessage {
+ 		if r := p.getMsg(e.MessageID); r != nil {
+-			r.Text = e.Text
++			r.Text, r.Edited = e.Text, true
+ 			p.putMsg(r)
+ 			p.emitMsg(r, false)
+ 		}
+--- a/pont-ig/events.go
++++ b/pont-ig/events.go
+@@ -95,6 +95,7 @@
+ 		p.liveMessage(conv, evt.Message)
+ 	case *slidetypes.EditMessageEvent:
+ 		if r := p.getMsg(evt.MessageID); r != nil {
++			r.Edited = true
+ 			r.Text = quotePart(r.Text) + evt.TextBody // an edited reply keeps its quote
+ 			p.putMsg(r)
+ 			p.noteLastIfLatest(conv, r)
+@@ -280,6 +281,7 @@
+ 	p.mu.Unlock()
+ 	r := &msgRow{
+ 		Message: Message{
++			Edited: len(m.SlideEditHistory) != 0,
+ 			ID:     id,
+ 			Conv:   conv,
+ 			FromMe: m.SenderFBID == me && me != 0,
+@@ -564,6 +566,7 @@
+ 		if keepQuote(old.Text, r.Text) {
+ 			r.Text = old.Text
+ 		}
++		mergeInstagramEdit(r, old)
+ 		// An attachment sent from here: the local copy stays the right one.
+ 		if len(old.Attachments) > 0 && strings.HasPrefix(old.Attachments[0].MediaID, "local:") && len(r.Attachments) == len(old.Attachments) {
+ 			r.Attachments, r.Media = old.Attachments, old.Media
+@@ -574,7 +577,7 @@
+ 	if old == nil {
+ 		return true
+ 	}
+-	return old.Text != r.Text || len(old.Attachments) != len(r.Attachments) || old.TmpID != r.TmpID || !sameReactions(old.Reactions, r.Reactions)
++	return old.Text != r.Text || old.Edited != r.Edited || len(old.Attachments) != len(r.Attachments) || old.TmpID != r.TmpID || !sameReactions(old.Reactions, r.Reactions)
+ }
+ 
+ // The leading quote line of a text (with its "\n"), or "".
+--- a/pont-discord/convert.go
++++ b/pont-discord/convert.go
+@@ -361,6 +361,7 @@
+ 		ts = snowflakeTime(m.ID)
+ 	}
+ 	out := Message{
++		Edited: m.EditedTimestamp != nil,
+ 		ID:     m.ID,
+ 		Conv:   m.ChannelID,
+ 		FromMe: fromMe,

@@ -1,0 +1,86 @@
+--- a/cli/template/example/suzuha/overlay/launcher.rs
++++ b/cli/template/example/suzuha/overlay/launcher.rs
+@@ -180,7 +180,13 @@
+             TextInput::new(INPUT)
+                 .size(15.0)
+                 .color(theme.text)
+-                .placeholder(if overlay.clipboard_mode { "Search clipboard history…" } else { "Search apps, calculate, or type > for commands…" })
++                .placeholder(if overlay.clipboard_mode {
++                    if clipboard::confirming_clear() {
++                        "Delete all clipboard history? This cannot be undone."
++                    } else {
++                        "Search history, or type “clear”…"
++                    }
++                } else { "Search apps, calculate, or type > for commands…" })
+                 .focused()
+                 .on_change(query_changed)
+                 .on_submit(|_| launch_selected()),
+@@ -227,6 +233,7 @@
+         .height(ROW_HEIGHT)
+         .radius(INNER_RADIUS)
+         .fill(theme.selected_surface)
++        .border(1.0, theme.accent)
+         .translate(0.0, (highlight_row - scroll) * ROW_HEIGHT);
+ 
+     // only the rows in view are built, plus one that is sliding in
+@@ -455,6 +462,11 @@
+             select(&mut overlay, previous, count);
+         }
+ 
++        Key::Escape if overlay.clipboard_mode && clipboard::confirming_clear() => {
++            clipboard::cancel_clear();
++            reset_list(&mut overlay);
++        }
++
+         // the first escape clears the search, the second closes
+         Key::Escape if !overlay.clipboard_mode && !overlay.query.is_empty() && Settings::read().flag("launcher_escape_clears") => {
+             overlay.query.clear();
+@@ -509,6 +521,11 @@
+ fn query_changed(query: String) {
+     let mut overlay = Overlay::write();
+ 
++    if overlay.clipboard_mode && clipboard::confirming_clear() {
++        TextInput::set_text(INPUT, "");
++        return;
++    }
++
+     // tmux sessions are listed once, when the search switches to them
+     if !overlay.clipboard_mode && query.starts_with('!') && !overlay.query.starts_with('!') {
+         overlay.sessions = results::read_sessions();
+@@ -567,6 +584,24 @@
+             }
+         }
+ 
++        Kind::ClipboardClear => {
++            if clipboard::request_clear() {
++                overlay.query.clear();
++                TextInput::set_text(INPUT, "");
++                reset_list(&mut overlay);
++            }
++        }
++
++        Kind::ClipboardCancel => {
++            clipboard::cancel_clear();
++            reset_list(&mut overlay);
++        }
++
++        Kind::ClipboardConfirm => {
++            clipboard::clear();
++            reset_list(&mut overlay);
++        }
++
+         Kind::Clipboard(id) => {
+             let id = id.clone();
+             drop(overlay);
+--- a/cli/template/example/suzuha/overlay/launcher/results.rs
++++ b/cli/template/example/suzuha/overlay/launcher/results.rs
+@@ -19,6 +19,9 @@
+ 
+     // Stable cliphist ID, never the potentially duplicated preview text.
+     Clipboard(String),
++    ClipboardClear,
++    ClipboardCancel,
++    ClipboardConfirm,
+ 
+     // opens the settings window, on its colors page for the color command
+     Settings,

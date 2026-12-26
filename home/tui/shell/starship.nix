@@ -1,5 +1,9 @@
 # starship is a minimal, fast, and extremely customizable prompt for any shell!
-{lib, ...}: let
+{
+  config,
+  lib,
+  ...
+}: let
   # Suzuha updates these ANSI slots from the wallpaper palette, including in
   # running terminals. Truecolor literals would bypass those live updates.
   accent = "bright-blue";
@@ -52,7 +56,10 @@ in {
 
       git_state = {
         format = "([$state( $progress_current/$progress_total)]($style)) ";
-        style = "#ffffff";
+        style =
+          if (config.var.hostname or "") == "nixtop"
+          then "bright-white"
+          else "#ffffff";
       };
     };
   };

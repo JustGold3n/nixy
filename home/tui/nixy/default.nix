@@ -1,16 +1,16 @@
-# - ## Nixy
-#-
-#- Nixy is a simple script that I use to manage my NixOS system. It's a simple script that provides a menu to rebuild, test, update, collect garbage, clean boot menu, etc.
-#-
-#- - `nixy` - UI wizard to manage the system.
-#- - `nixy rebuild` - Rebuild the system.
-#- - `nixy ...` - ... see the script for more commands.
+# Nixy: a searchable workstation menu and scriptable maintenance commands.
 {
   config,
   lib,
   pkgs,
+  osConfig ? {},
   ...
-}: {
+}: let
+  package = import ./package.nix {
+    inherit pkgs;
+    inherit (config.programs.nixy) configDirectory host;
+  };
+in {
   options.programs.nixy = {
     enable = lib.mkEnableOption "nixy";
     configDirectory = lib.mkOption {
@@ -18,14 +18,23 @@
       default = "$HOME/.config/nixos";
       description = "Path to the NixOS configuration directory";
     };
+    host = lib.mkOption {
+      type = lib.types.str;
+      default = osConfig.networking.hostName or "nixtop";
+      description = "Default NixOS flake output to build and activate";
+    };
   };
 
   config = lib.mkIf config.programs.nixy.enable {
-    home.packages = [
-      (import ./package.nix {
-        inherit pkgs;
-        inherit (config.programs.nixy) configDirectory;
-      })
-    ];
+    home.packages = [package];
+    xdg.configFile."fish/completions/nixy.fish".source = ./nixy.fish;
+    xdg.desktopEntries.nixy = {
+      name = "Nixy";
+      comment = "System maintenance, desktop controls and laptop status";
+      exec = "${package}/bin/nixy";
+      terminal = true;
+      icon = "preferences-system";
+      categories = ["System" "Settings"];
+    };
   };
 }

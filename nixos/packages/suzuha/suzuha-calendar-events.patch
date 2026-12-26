@@ -1,0 +1,177 @@
+--- a/cli/template/example/suzuha/overlay/calendar.rs
++++ b/cli/template/example/suzuha/overlay/calendar.rs
+@@ -1,3 +1,5 @@
++pub(super) mod events;
++
+ use amane::{
+     Center, Color, Column, End, Padding, Pointer, Rectangle, Row, Service, Stack, Start, Text,
+     Weight, Widget, children,
+@@ -56,7 +58,8 @@
+     const EDGE: f32 = 40.0;
+     const INSET: f32 = 16.0;
+     let width = 320.0_f32.min(screen.width - INSET * 2.0);
+-    let height = HEIGHT + EDGE + INSET * 2.0;
++    let agenda_height = (screen.height - HEIGHT - INSET * 2.0 - 36.0).clamp(100.0, 220.0);
++    let height = HEIGHT + EDGE + INSET * 2.0 + 12.0 + agenda_height;
+     let x = (screen.width - width) / 2.0;
+     let y = -EDGE - (height + 32.0) * (1.0 - progress);
+ 
+@@ -70,7 +73,18 @@
+             left: INSET,
+         })
+         .on_hover(Overlay::hover_calendar)
+-        .child(view(overlay, theme, width - INSET * 2.0));
++        .child(
++            Column::new(children![
++                view(overlay, theme, width - INSET * 2.0),
++                events::view(
++                    theme,
++                    selected_day(overlay),
++                    width - INSET * 2.0,
++                    agenda_height
++                ),
++            ])
++            .gap(12.0),
++        );
+ 
+     let blob = Blob::new(x, y, width, height).radius(30.0).child(content);
+     let input = Region {
+@@ -89,8 +103,30 @@
+     Some(PanelView { blob, input, reach })
+ }
+ 
++fn selected_day(overlay: &Overlay) -> i64 {
++    if let Some(day) = overlay.calendar_day {
++        return day;
++    }
++    let (year, month, day) = Clock::read().today();
++    let index = year * 12 + month - 1 + overlay.calendar_month;
++    clock::days_since_1970(
++        index.div_euclid(12),
++        index.rem_euclid(12) + 1,
++        if overlay.calendar_month == 0 { day } else { 1 },
++    )
++}
++
++fn change_month(step: Option<i64>) {
++    let mut overlay = Overlay::write();
++    overlay.calendar_month = step.map_or(0, |step| overlay.calendar_month + step);
++    overlay.calendar_day = None;
++    drop(overlay);
++    events::refresh();
++}
++
+ // one day in the grid
+ struct Day {
++    date: i64,
+     number: i64,
+ 
+     // days of the months before and after are faded
+@@ -197,9 +233,7 @@
+ 
+     // the title leads back to this month
+     if offset != 0 {
+-        title = title
+-            .cursor(Pointer)
+-            .on_click(|_| Overlay::write().calendar_month = 0);
++        title = title.cursor(Pointer).on_click(|_| change_month(None));
+     }
+ 
+     let grid_height = height - TITLE_HEIGHT - WEEKDAYS_HEIGHT - GAP * 2.0;
+@@ -294,7 +328,8 @@
+ ) -> Rectangle {
+     let fill = if day.today {
+         theme.accent
+-    } else if day.this_month && hovered(overlay, &hover_name) {
++    } else if selected_day(overlay) == day.date || (day.this_month && hovered(overlay, &hover_name))
++    {
+         theme.selected_surface
+     } else {
+         Color::TRANSPARENT
+@@ -320,14 +355,37 @@
+         .weight(weight)
+         .color(color);
+ 
++    let date = day.date;
++    let marker = Rectangle::new()
++        .width(3.0)
++        .height(3.0)
++        .radius(3.0)
++        .fill(if day.today {
++            theme.on_accent
++        } else {
++            theme.accent
++        })
++        .opacity(if events::contains(date) { 1.0 } else { 0.0 })
++        .translate((width - 3.0) / 2.0, height - 5.0);
++    let label = Rectangle::new()
++        .width(width)
++        .height(height)
++        .align_child(Center, Center)
++        .child(number);
++
+     Rectangle::new()
+         .width(width)
+         .height(height)
+         .radius(8.0)
+         .fill(fill)
++        .cursor(Pointer)
++        .on_click(move |_| Overlay::write().calendar_day = Some(date))
+         .on_hover(move |inside| hover(hover_name.clone(), inside))
+-        .align_child(Center, Center)
+-        .child(number)
++        .child(
++            Stack::new(children![label, marker])
++                .width(width)
++                .height(height),
++        )
+ }
+ 
+ // six full weeks from the sunday on or before the 1st
+@@ -350,6 +408,7 @@
+         let (_, date_month, date_day) = clock::civil_date(date);
+ 
+         days.push(Day {
++            date,
+             number: date_day,
+             this_month: date_month == month,
+             today: date == today,
+@@ -381,7 +440,7 @@
+         .fill(fill)
+         .cursor(Pointer)
+         .on_hover(move |inside| hover(hover_name.clone(), inside))
+-        .on_click(move |_| Overlay::write().calendar_month += step)
++        .on_click(move |_| change_month(Some(step)))
+         .align_child(Center, Center)
+         .child(
+             Text::new(icon)
+--- a/cli/template/example/suzuha/overlay/state.rs
++++ b/cli/template/example/suzuha/overlay/state.rs
+@@ -52,6 +52,7 @@
+ 
+     // the month the calendar shows, counted from this month
+     pub calendar_month: i64,
++    pub calendar_day: Option<i64>,
+ 
+     // the network last asked to join, shown as connecting until it is up
+     pub joining: Option<String>,
+@@ -102,6 +103,7 @@
+             show_password: false,
+             joining: None,
+             calendar_month: 0,
++            calendar_day: None,
+             player: None,
+             player_switch: motion::spatial(0.0, motion::FAST_SPATIAL),
+             hovered_popup: None,
+@@ -172,6 +174,11 @@
+         overlay.control_center.hide();
+         utility::close(&mut overlay);
+         overlay.calendar.toggle();
++        let shown = overlay.calendar.shown;
++        drop(overlay);
++        if shown {
++            super::calendar::events::refresh();
++        }
+     }
+ 
+     pub fn hover_calendar(inside: bool) {

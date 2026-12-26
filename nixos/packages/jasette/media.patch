@@ -1,0 +1,190 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -21,6 +21,7 @@
+ // that follows unreachable on Mac (see src/macos.rs).
+ #![cfg_attr(target_os = "macos", allow(unreachable_code))]
+ mod wallpaper;
++mod media;
+ mod apercu;
+ mod resume;
+ mod cache;
+@@ -3012,7 +3013,7 @@
+     medias: HashMap<String, PathBuf>,
+     demandes: HashSet<String>,
+     echecs: HashSet<String>,
+-    ouvrir_apres: HashSet<String>,
++    ouvrir_apres: HashMap<String, (Piece, (u32, u32))>,
+     /// The originals of attachments for which `medias` only has a thumbnail (Discord),
+     /// requested to open the image full size or save it.
+     originaux: HashMap<String, PathBuf>,
+@@ -4289,7 +4290,7 @@
+             medias: cache.medias,
+             demandes: HashSet::new(),
+             echecs: HashSet::new(),
+-            ouvrir_apres: HashSet::new(),
++            ouvrir_apres: HashMap::new(),
+             originaux: HashMap::new(),
+             avatars: cache.avatars,
+             auteurs: HashMap::new(),
+@@ -5391,16 +5392,18 @@
+         self.commande(json!({"cmd": "download", "media_id": p.media_id, "key": p.key, "mime": p.mime, "full": true}));
+     }
+ 
+-    /// Opens an attachment with the system application, at full
+-    /// resolution: right away if the original is there, otherwise after its
++    /// Opens images in Jasette, videos in a floating player, and other files
++    /// in their system application, using the original after its
+     /// download (`ouvrir_apres`). A missing file (send copy
+     /// deleted, cache cleared) is requested again.
+-    fn ouvrir_piece(&mut self, p: &Piece) {
++    fn ouvrir_piece(&mut self, p: &Piece, window: &Window, cx: &App) {
++        let display = window.display(cx).map(|d| d.bounds().size).unwrap_or(window.viewport_size());
++        let limit = ((f32::from(display.width) * 0.9) as u32, (f32::from(display.height) * 0.9) as u32);
+         let id = &p.media_id;
+         let chemin = self.originaux.get(id).or(if vignette_possible(p) { None } else { self.medias.get(id) }).cloned();
+         if let Some(chemin) = chemin {
+             if chemin.is_file() {
+-                ouvrir_fichier(&chemin);
++                self.afficher_piece(p, chemin, limit);
+                 return;
+             }
+             self.originaux.remove(id);
+@@ -5408,8 +5411,25 @@
+                 self.medias.remove(id);
+             }
+         }
+-        self.ouvrir_apres.insert(id.clone());
++        self.ouvrir_apres.insert(id.clone(), (p.clone(), limit));
+         self.telecharger_original(p);
++    }
++
++    fn afficher_piece(&mut self, p: &Piece, chemin: PathBuf, limit: (u32, u32)) {
++        let image_lisible = media::image_native(&p.mime)
++            && image::ImageReader::open(&chemin).ok()
++                .and_then(|r| r.with_guessed_format().ok())
++                .and_then(|r| r.into_dimensions().ok())
++                .is_some_and(|(w, h)| w > 0 && h > 0);
++        if image_lisible {
++            self.apercu = Some(chemin);
++        } else if p.est_image() || p.est_video() {
++            if let Err(e) = media::ouvrir(&chemin, p.est_image(), limit) {
++                self.erreur = Some(format!("{} : {e}", if anglais() { "Could not open media" } else { "Impossible d'ouvrir le média" }));
++            }
++        } else {
++            ouvrir_fichier(&chemin);
++        }
+     }
+ 
+     /// Images and voice notes of the open thread that are on screen, or nearly
+@@ -5823,8 +5843,8 @@
+                 if let Some(path) = v.get("path").and_then(Value::as_str) {
+                     let path = PathBuf::from(path);
+                     if full {
+-                        if self.ouvrir_apres.remove(&id) {
+-                            ouvrir_fichier(&path);
++                        if let Some((piece, limit)) = self.ouvrir_apres.remove(&id) {
++                            self.afficher_piece(&piece, path.clone(), limit);
+                         }
+                         // The large preview showed the thumbnail: the original replaces it.
+                         if self.apercu.is_some() && self.apercu.as_ref() == self.medias.get(&id) {
+@@ -6559,7 +6579,6 @@
+                 let chemin = self.medias.get(&p.media_id).cloned();
+                 let video = p.mime.starts_with("video/");
+                 let piece = p.clone();
+-                let ouvrir = chemin.clone();
+                 grille = grille.child(
+                     div()
+                         .id(("vignette", i))
+@@ -6570,21 +6589,8 @@
+                         .bg(th().surface)
+                         .cursor_pointer()
+                         .hover(|s| s.opacity(0.85))
+-                        .on_click(cx.listener(move |this, _, _, cx| {
+-                            match (&ouvrir, video) {
+-                                (Some(c), false) => {
+-                                    // Full size: the original (Discord only gave a thumbnail).
+-                                    this.apercu = Some(this.originaux.get(&piece.media_id).unwrap_or(c).clone());
+-                                    if vignette_possible(&piece) && !this.originaux.contains_key(&piece.media_id) {
+-                                        this.telecharger_original(&piece);
+-                                    }
+-                                }
+-                                (Some(c), true) => ouvrir_fichier(c),
+-                                (None, _) => {
+-                                    this.ouvrir_apres.insert(piece.media_id.clone());
+-                                    this.telecharger(&piece);
+-                                }
+-                            }
++                        .on_click(cx.listener(move |this, _, window, cx| {
++                            this.ouvrir_piece(&piece, window, cx);
+                             cx.notify();
+                         }))
+                         .child(match (&chemin, video) {
+@@ -6642,8 +6648,8 @@
+                                 .p(px(4.))
+                                 .rounded(rayon(8.))
+                                 .hover(|s| s.bg(th().survol))
+-                                .on_click(cx.listener(move |this, _, _, cx| {
+-                                    this.ouvrir_piece(&piece);
++                                .on_click(cx.listener(move |this, _, window, cx| {
++                                    this.ouvrir_piece(&piece, window, cx);
+                                     cx.notify();
+                                 }))
+                                 .child(icone("external-link", 16., th().accent)),
+@@ -8722,8 +8728,8 @@
+             .border_color(th().surface_bord)
+             .shadow(ombre_flottante())
+             .cursor_pointer()
+-            .on_click(cx.listener(move |this, _, _, cx| {
+-                this.ouvrir_piece(&piece);
++            .on_click(cx.listener(move |this, _, window, cx| {
++                this.ouvrir_piece(&piece, window, cx);
+                 cx.notify();
+             }))
+             .children(vignette.map(|v| img(v).size_full().rounded(rayon(18.)).object_fit(ObjectFit::Cover)))
+@@ -8798,8 +8804,8 @@
+                     let piece = p.clone();
+                     cadre
+                         .cursor_pointer()
+-                        .on_click(cx.listener(move |this, _, _, cx| {
+-                            this.ouvrir_piece(&piece);
++                        .on_click(cx.listener(move |this, _, window, cx| {
++                            this.ouvrir_piece(&piece, window, cx);
+                             cx.notify();
+                         }))
+                         .child(img(chemin).size_full().rounded(rayon(if th().live { 4. } else { 18. })).object_fit(ObjectFit::Cover))
+@@ -8852,8 +8858,8 @@
+             .shadow(ombre_flottante())
+             .cursor_pointer()
+             .hover(|s| s.bg(ton(blanc(0.95), c(0x3a3a3c))))
+-            .on_click(cx.listener(move |this, _, _, cx| {
+-                this.ouvrir_piece(&piece);
++            .on_click(cx.listener(move |this, _, window, cx| {
++                this.ouvrir_piece(&piece, window, cx);
+                 cx.notify();
+             }))
+             .child(
+@@ -14287,7 +14293,7 @@
+                         cx.notify();
+                     }
+                 } else if k.key == "escape" {
+-                    if this.modale_classer.take().is_some() || this.modale_sourdine.take().is_some() || this.spam.modale.take().is_some() {
++                    if this.apercu.take().is_some() || this.modale_classer.take().is_some() || this.modale_sourdine.take().is_some() || this.spam.modale.take().is_some() {
+                         cx.stop_propagation();
+                         cx.notify();
+                     } else if this.fiche.as_ref().is_some_and(|f| f.lier) {
+@@ -14437,7 +14443,14 @@
+                         this.apercu = None;
+                         cx.notify();
+                     }))
+-                    .child(img(chemin).size_full().object_fit(ObjectFit::Contain)),
++                    .child(img(chemin).size_full().object_fit(ObjectFit::Contain))
++                    .child(Self::bouton_icone("fermer-apercu", "x", false)
++                        .absolute().top(px(12.)).right(px(12.))
++                        .on_click(cx.listener(|this, _, _, cx| {
++                            this.apercu = None;
++                            cx.stop_propagation();
++                            cx.notify();
++                        }))),
+             )
+         })
+         .when_some(self.erreur.clone().filter(|_| self.section.is_none()), |d, e| {

@@ -1,0 +1,16 @@
+{
+  "version": "1.0.6",
+  "rev": "8cb65cbeadd92e1ec4ec3053b7a3ced29189bf85",
+  "hash": "sha256-nzZ8n6jrBAND2u/4c7OhIOhEo9JvDuQzqnZAQ1tJbOA=",
+  "vendorHash": "sha256-4PDomEqj68Qm4qPWsKPuybYW68D0+b4+JDmoongT14Q=",
+  "cargoHash": "sha256-6MFsqPLKUzfjm1+wOxABGlFNF0dsZYQCZZWAm5ZTrg0=",
+  "flatpakCommit": "7ec7a0f10e49c955ba9911193c25b01f28b8cb52138cdc17263bdfd9a5b6f7e2",
+  "bridgeVendorHashes": {
+    "meta": "sha256-qljoJtiLbUEfCWt8pE8r4Vxk0Fxq3NQ9RdZ5JtQDdsM=",
+    "telegram": "sha256-E4nOUuhtgoKQvlG0odK/8QzKOlHQwwv7F3dBnIE//fw=",
+    "wa": "sha256-Uhkclx5yE9RZqlBpeLpqetcwM2FE6w6TRyUpu/60sFc=",
+    "ig": "sha256-+FoxslBNf0A8iMjDFeGauBJTlolElKauCNW2x0vJaI0=",
+    "signal": "sha256-LBj3e3lTy4s9zQs7uGLDz3OBlmQA8ik1BmgRZUKDVnA=",
+    "discord": "sha256-exhA9GZiyJVTKnlTZaUhQLMAjvCyGHUybN9YNVyImnA="
+  }
+}

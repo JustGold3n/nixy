@@ -4,9 +4,19 @@
   lib,
   ...
 }: let
-  accent = "#" + config.lib.stylix.colors.base0D;
-  foreground = "#" + config.lib.stylix.colors.base05;
-  muted = "#" + config.lib.stylix.colors.base03;
+  isNixtop = (config.var.hostname or "") == "nixtop";
+  accent =
+    if isNixtop
+    then "12"
+    else "#" + config.lib.stylix.colors.base0D;
+  foreground =
+    if isNixtop
+    then "-1"
+    else "#" + config.lib.stylix.colors.base05;
+  muted =
+    if isNixtop
+    then "8"
+    else "#" + config.lib.stylix.colors.base03;
   previewCmd = "bat --color=always --style=plain,numbers --line-range=:500 {}";
 in {
   programs.fzf = {
@@ -16,6 +26,7 @@ in {
     defaultCommand = "fd --type f --hidden --strip-cwd-prefix";
     fileWidgetCommand = "fd --type f --hidden --strip-cwd-prefix";
     fileWidgetOptions = ["--preview '${previewCmd}'"];
+    changeDirWidgetCommand = lib.mkIf isNixtop "fd --type d --hidden --strip-cwd-prefix --exclude .git";
 
     colors = lib.mkForce {
       "fg+" = accent;
@@ -47,7 +58,7 @@ in {
     body = ''
       set -l cmd (string replace -- "--hidden " "" "$FZF_DEFAULT_COMMAND")
       if test -z "$cmd"
-        set cmd "find . -type f"
+        set cmd "fd --type f --strip-cwd-prefix"
       end
 
       set -l result (eval "$cmd" | fzf --preview "${previewCmd}")

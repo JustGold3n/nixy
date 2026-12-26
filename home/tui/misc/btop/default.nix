@@ -1,5 +1,12 @@
-{pkgs, ...}: let
-  btopPackage = pkgs.btop.override {cudaSupport = true;};
+{
+  config,
+  pkgs,
+  ...
+}: let
+  btopPackage =
+    if (config.var.hostname or "") == "nixtop"
+    then pkgs.btop
+    else pkgs.btop.override {cudaSupport = true;};
 in {
   programs.btop = {
     enable = true;

@@ -1,0 +1,17 @@
+--- a/src/trayicon.cpp
++++ b/src/trayicon.cpp
+@@ -705,8 +705,13 @@
+     mThunderbirdProcess->start(executable, args);
+ }
+ 
+-void TrayIcon::tbProcessError(QProcess::ProcessError )
++void TrayIcon::tbProcessError(QProcess::ProcessError error)
+ {
++    // Let finished() clear the process so updateState() can restart it.
++    if (error == QProcess::Crashed &&
++        BirdtrayApp::get()->getSettings()->mRestartThunderbird)
++        return;
++
+ #ifdef Q_OS_WIN
+     if (mThunderbirdUpdaterProcess->attach() == AttachResult::SUCCESS)
+     {

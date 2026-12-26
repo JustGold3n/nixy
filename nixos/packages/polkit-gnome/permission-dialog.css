@@ -1,0 +1,41 @@
+#permission-dialog {
+  font-size: 14px;
+}
+
+#permission-dialog .permission-title {
+  font-size: 16px;
+}
+
+#permission-dialog .permission-description {
+  color: mix(@theme_bg_color, @theme_fg_color, 0.8);
+}
+
+#permission-dialog button.suggested-action:not(:disabled) label {
+  color: @accent_fg_color;
+}
+
+#permission-dialog button.suggested-action:disabled {
+  background-color: @insensitive_bg_color;
+}
+
+#permission-dialog button,
+#permission-dialog entry,
+#permission-dialog combobox button {
+  min-height: 28px;
+  padding: 4px 12px;
+  border-radius: 8px;
+}
+
+#permission-dialog button:focus,
+#permission-dialog entry:focus {
+  outline: 2px solid @theme_fg_color;
+  outline-offset: 2px;
+}
+
+#permission-dialog entry {
+  border: 1px solid transparent;
+}
+
+#permission-dialog entry:focus {
+  border-color: @theme_fg_color;
+}

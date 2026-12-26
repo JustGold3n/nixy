@@ -1,0 +1,418 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -20,6 +20,7 @@
+ // macOS: the `#[cfg(target_os = "macos")] return …;` blocks leave the Linux code
+ // that follows unreachable on Mac (see src/macos.rs).
+ #![cfg_attr(target_os = "macos", allow(unreachable_code))]
++mod wallpaper;
+ mod apercu;
+ mod resume;
+ mod cache;
+@@ -544,6 +545,7 @@
+ /// values (translucent white over halos); the dark one is flat and opaque.
+ /// EGA follows the dark one everywhere (`sombre` true: flat, opaque), then
+ /// adds its lines, square corners and font (`ega`).
++#[derive(Clone, Copy)]
+ struct Palette {
+     sombre: bool,
+     ega: bool,
+@@ -606,6 +608,43 @@
+ }
+ 
+ impl Palette {
++    fn wallpaper(colors: wallpaper::Colors) -> Self {
++        let mut p = Self::sombre();
++        p.fond = ca(colors.background, 0.82);
++        p.rail = ca(colors.surface, 0.58);
++        p.liste = ca(colors.surface, 0.76);
++        p.fil = ca(colors.background, 0.36);
++        p.rayon_rail = 18.;
++        p.rayon_liste = 18.;
++        p.rayon_fil = 18.;
++        p.marge = 12.;
++        p.ecart = 10.;
++        p.marge_fil = 0.;
++        p.givre_liste = c(colors.surface);
++        p.givre_fil = c(colors.background);
++        p.surface = c(colors.surface);
++        p.surface_bord = c(colors.border);
++        p.champ = c(colors.surface);
++        p.choisi = c(colors.selected);
++        p.survol = c(wallpaper::mix(colors.surface, colors.accent, 0.08));
++        p.trait_fin = ca(colors.border, 0.65);
++        p.menu = c(colors.surface);
++        p.menu_champ = c(colors.background);
++        p.carte = ca(colors.surface, 0.8);
++        p.texte_fort = c(colors.text);
++        p.texte = c(colors.secondary);
++        p.texte_pale = c(colors.secondary);
++        p.apercu = c(colors.secondary);
++        p.icone = c(colors.secondary);
++        p.accent = c(colors.accent);
++        p.expediteur = c(colors.accent);
++        p.jour_fond = c(colors.surface);
++        p.jour_texte = c(colors.secondary);
++        p.heure_recue = c(colors.secondary);
++        p.bord_avatar = c(colors.border);
++        p.danger = c(colors.danger);
++        p
++    }
+     fn verre(t: &Teinte) -> Self {
+         let givre = hsla(t.angle / 360., 0.4, 0.95, 1.);
+         Palette {
+@@ -744,18 +783,46 @@
+ }
+ 
+ /// The current theme's palette.
+-fn th() -> &'static Palette {
+-    static VERRES: LazyLock<Vec<Palette>> = LazyLock::new(|| TEINTES.iter().map(Palette::verre).collect());
++fn th() -> Palette {
+     static SOMBRE: LazyLock<Palette> = LazyLock::new(Palette::sombre);
+     static EGA: LazyLock<Palette> = LazyLock::new(Palette::ega);
+     static LIVE: LazyLock<Palette> = LazyLock::new(Palette::live);
+     static SIRENE: LazyLock<Palette> = LazyLock::new(Palette::sirene);
+     match theme() {
+-        Theme::Sombre => &SOMBRE,
+-        Theme::Ega => &EGA,
+-        Theme::Live => &LIVE,
+-        Theme::Sirene => &SIRENE,
+-        Theme::Verre => &VERRES[TEINTE.load(Ordering::Relaxed).min(TEINTES.len() - 1)],
++        Theme::Sombre => *SOMBRE,
++        Theme::Ega => *EGA,
++        Theme::Live => *LIVE,
++        Theme::Sirene => *SIRENE,
++        Theme::Verre => WALLPAPER.with(|state| state.borrow().2),
++    }
++}
++
++thread_local! {
++    static WALLPAPER: RefCell<(wallpaper::Watch, wallpaper::Colors, Palette)> = RefCell::new({
++        let colors = wallpaper::Colors::default();
++        let path = std::env::var_os("JASETTE_WALLPAPER_PALETTE").map(PathBuf::from);
++        (wallpaper::Watch::new(path), colors, Palette::wallpaper(colors))
++    });
++}
++
++fn rafraichir_verre() -> bool {
++    WALLPAPER.with(|state| {
++        let mut state = state.borrow_mut();
++        if let Some(colors) = state.0.refresh() {
++            state.1 = colors;
++            state.2 = Palette::wallpaper(colors);
++            true
++        } else {
++            false
++        }
++    })
++}
++
++fn accent_fond() -> Hsla {
++    if theme() == Theme::Verre {
++        WALLPAPER.with(|state| c(state.borrow().1.bubble))
++    } else {
++        th().accent
+     }
+ }
+ 
+@@ -866,7 +933,7 @@
+ 
+ /// A glass theme measurement (or opacity), or the dark one.
+ fn mesure(verre: f32, sombre: f32) -> f32 {
+-    if th().sombre { sombre } else { verre }
++    if th().sombre && theme() != Theme::Verre { sombre } else { verre }
+ }
+ 
+ /// An Hsla color at another opacity.
+@@ -878,6 +945,10 @@
+ /// A large panel (rail, list, thread): floating glass with shadow, dark
+ /// fill, or black EGA window framed in light gray.
+ fn panneau(fond: Hsla, r: f32) -> Div {
++    if theme() == Theme::Verre {
++        return div().bg(fond).rounded(rayon(r)).border_1()
++            .border_color(th().trait_fin).shadow(ombre_verre());
++    }
+     if th().live {
+         // Live: adjoining panes, separated by a blue rule.
+         return div().bg(fond).border_r_1().border_color(c(0x94bbe8));
+@@ -899,6 +970,15 @@
+ /// The dark theme is flat: no shadow. EGA: the hard drop shadow of
+ /// its dialogs and menus (6 px, gray).
+ fn ombre_verre() -> Vec<BoxShadow> {
++    if theme() == Theme::Verre {
++        return vec![BoxShadow {
++            color: ca(0x000000, 0.28),
++            offset: point(px(0.), px(12.)),
++            blur_radius: px(28.),
++            spread_radius: px(-12.),
++            inset: false,
++        }];
++    }
+     if th().ega {
+         return ombre_dure(6.);
+     }
+@@ -946,6 +1026,10 @@
+ /// In dark: a gray fill (`surface`), no border. In EGA: a black fill
+ /// with a solid gray line, square corners.
+ fn verre(opacite: f32, r: f32) -> Div {
++    if theme() == Theme::Verre {
++        return div().bg(if opacite >= 0.9 { th().menu } else { th().surface })
++            .rounded(rayon(r)).border_1().border_color(th().surface_bord);
++    }
+     // Live and Sirène: a menu or a window (opacity ≥ 0.9), otherwise a field.
+     if th().live {
+         return div().bg(if opacite >= 0.9 { th().menu } else { c(0xffffff) }).border_1().border_color(c(0x8fb4e2)).rounded(rayon(r.min(10.)));
+@@ -977,6 +1061,9 @@
+ /// tone and a border; Glass: the tinted background and a border. Live,
+ /// Sirène and EGA already set their fields apart (bordered white, inset, border).
+ fn champ_surface() -> Div {
++    if theme() == Theme::Verre {
++        return champ_rond().bg(th().menu_champ).border_color(th().surface_bord);
++    }
+     if th().live || th().sirene || th().ega {
+         return champ_rond();
+     }
+@@ -988,6 +1075,9 @@
+ /// The glass blue-violet gradient; in dark, flat blue; in EGA, Claude's
+ /// EGA blue (#0000AA) fills.
+ fn degrade_accent() -> gpui::Background {
++    if theme() == Theme::Verre {
++        return accent_fond().into();
++    }
+     if th().ega {
+         return c(EGA_BLEU).into();
+     }
+@@ -3882,6 +3972,11 @@
+                     .update(cx, |this, cx| {
+                         // The recording timer and playback move along.
+                         let mut change = this.vocal.is_some() || this.lecture.is_some();
++                        if rafraichir_verre() && theme() == Theme::Verre {
++                            appliquer_theme(Theme::Verre, &this.reglages.teinte, cx);
++                            cx.refresh_windows();
++                            change = true;
++                        }
+                         // "…" indicators with no news for 6 s go away.
+                         change |= this.ecrits_perimes();
+                         // « Quoi de neuf ? » (What's new?): contacts' notes, music (every 5 s at most).
+@@ -6441,7 +6536,7 @@
+                     .rounded(rayon(999.))
+                     .cursor_pointer()
+                     .text_size(px(13.))
+-                    .when(actif, |d| d.bg(th().accent).text_color(blanc(1.)))
++                    .when(actif, |d| d.bg(crate::accent_fond()).text_color(blanc(1.)))
+                     .when(!actif, |d| d.bg(th().survol).text_color(th().texte).hover(|s| s.opacity(0.8)))
+                     .on_click(cx.listener(move |this, _, _, cx| {
+                         this.galerie_onglet = i as u8;
+@@ -7555,7 +7650,7 @@
+                                 .px(px(7.))
+                                 .py(px(1.))
+                                 .rounded(rayon(999.))
+-                                .bg(th().accent)
++                                .bg(crate::accent_fond())
+                                 .text_size(px(12.))
+                                 .text_color(blanc(1.))
+                                 .child(if n > 99 { "99+".to_string() } else { n.to_string() }),
+@@ -8118,7 +8213,7 @@
+                                         .when(!echeance, |d| d.right(px(0.)))
+                                         .size(px(pastille))
+                                         .rounded(rayon(999.))
+-                                        .bg(th().accent)
++                                        .bg(crate::accent_fond())
+                                         .border_2()
+                                         .border_color(th().liste),
+                                 )
+@@ -11214,7 +11309,7 @@
+                         div()
+                             .size(px(20.))
+                             .rounded(rayon(999.))
+-                            .bg(th().accent)
++                            .bg(crate::accent_fond())
+                             .border_2()
+                             .border_color(blanc(1.))
+                             .shadow(ombre_flottante())
+@@ -11360,7 +11455,7 @@
+                     .rounded(rayon(5.))
+                     .border_2()
+                     .border_color(if coche { th().accent } else { th().texte_pale })
+-                    .when(coche, |d| d.bg(th().accent))
++                    .when(coche, |d| d.bg(crate::accent_fond()))
+                     .flex()
+                     .items_center()
+                     .justify_center()
+@@ -11794,45 +11889,6 @@
+                         .child(ligne_ega(38., EGA_GRIS_CLAIR))
+                         .child(ligne_ega(22., EGA_CYAN_VIF))
+                         .child(ligne_ega(32., EGA_MAGENTA_VIF)));
+-                // The glass tints: one round swatch per tint, the chosen one circled.
+-                let verre_actif = theme() == Theme::Verre;
+-                let mut pastilles = div().flex().flex_row().flex_wrap().gap(px(10.));
+-                for (i, t) in TEINTES.iter().enumerate() {
+-                    let choisie = verre_actif && teinte().id == t.id;
+-                    let id = t.id;
+-                    pastilles = pastilles.child(
+-                        div()
+-                            .id(("teinte", i))
+-                            .size(px(38.))
+-                            .rounded(rayon(999.))
+-                            .border_2()
+-                            .border_color(if choisie { c(t.accent) } else { hsla(0., 0., 0., 0.) })
+-                            .flex()
+-                            .items_center()
+-                            .justify_center()
+-                            .when(verre_actif, |d| {
+-                                d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+-                                    this.reglages.teinte = id.into();
+-                                    this.reglages.garder();
+-                                    appliquer_theme(Theme::Verre, id, cx);
+-                                    cx.refresh_windows();
+-                                    cx.notify();
+-                                }))
+-                            })
+-                            .child(
+-                                div()
+-                                    .size(px(28.))
+-                                    .rounded(rayon(999.))
+-                                    .border_1()
+-                                    .border_color(ton(blanc(0.9), c(0x48484a)))
+-                                    .bg(linear_gradient(
+-                                        135.,
+-                                        linear_color_stop(hsla(t.angle / 360., 0.75, 0.86, 1.), 0.),
+-                                        linear_color_stop(c(t.accent), 1.),
+-                                    )),
+-                            ),
+-                    );
+-                }
+                 carte_section(t("Apparence"))
+                     .child(
+                         groupe()
+@@ -11854,12 +11910,12 @@
+                                 "t-verre",
+                                 Theme::Verre,
+                                 t("Verre"),
+-                                t("Verre clair sur halos pastel."),
++                                t("Verre sombre aux couleurs du fond d’écran."),
+                                 div()
+                                     .bg(linear_gradient(
+                                         135.,
+-                                        linear_color_stop(ca(teinte().accent, 0.5), 0.),
+-                                        linear_color_stop(ca(teinte().halo, 0.6), 1.),
++                                        linear_color_stop(th().fond, 0.),
++                                        linear_color_stop(alpha(th().accent, 0.3), 1.),
+                                     ))
+                                     .border_color(ton(blanc(0.9), c(0x48484a))),
+                             ))
+@@ -12029,30 +12085,10 @@
+                             .text_size(px(15.))
+                             .font_weight(FontWeight::SEMIBOLD)
+                             .text_color(th().texte)
+-                            .child(if verre_actif {
+-                                format!("Teinte du verre · {}", teinte().nom)
+-                            } else {
+-                                t("Teinte du verre").to_string()
+-                            }),
++                            .child(t("Couleurs du fond d’écran")),
+                     )
+-                    .child(
+-                        groupe().child(
+-                            div()
+-                                .flex()
+-                                .flex_col()
+-                                .gap(px(10.))
+-                                .p(px(14.))
+-                                .child(pastilles.when(!verre_actif, |d| d.opacity(0.35)))
+-                                .when(!verre_actif, |d| {
+-                                    d.child(
+-                                        div()
+-                                            .text_size(px(12.))
+-                                            .text_color(th().texte_pale)
+-                                            .child(t("Choisissez le thème Verre pour changer de teinte.")),
+-                                    )
+-                                }),
+-                        ),
+-                    )
++                    .child(groupe().child(div().p(px(14.)).text_size(px(13.))
++                        .text_color(th().texte).child(t("Les couleurs suivent automatiquement le fond d’écran. Le verre reste sombre."))))
+                     // Flatpak, snap: the icon comes from the package (no switch).
+                     .when(!paquet_confine(), |d| d.child(
+                         div()
+@@ -12178,7 +12214,7 @@
+             .min_w(px(0.))
+             .h_full()
+             .gap(px(th().ecart))
+-            .when(th().sombre, |d| d.bg(th().liste))
++            .when(th().sombre && theme() != Theme::Verre, |d| d.bg(th().liste))
+             .child(gauche)
+             .child(
+                 panneau(th().fil, th().rayon_fil)
+@@ -12533,7 +12569,7 @@
+                             .rounded(rayon(5.))
+                             .border_2()
+                             .border_color(if montre { th().accent } else { th().texte_pale })
+-                            .when(montre, |d| d.bg(th().accent))
++                            .when(montre, |d| d.bg(crate::accent_fond()))
+                             .flex()
+                             .items_center()
+                             .justify_center()
+@@ -14331,7 +14367,7 @@
+                 .flex_1()
+                 .h_full()
+                 .gap(px(th().ecart))
+-                .when(th().sombre, |d| d.bg(th().liste))
++                .when(th().sombre && theme() != Theme::Verre, |d| d.bg(th().liste))
+                 .child(liste)
+                 .child(galerie)
+                 .into_any_element()
+@@ -14345,7 +14381,7 @@
+                 .h_full()
+                 .gap(px(th().ecart))
+                 // In dark mode, the margin around the black thread takes the list's gray.
+-                .when(th().sombre, |d| d.bg(th().liste))
++                .when(th().sombre && theme() != Theme::Verre, |d| d.bg(th().liste))
+                 .child(liste)
+                 .child(fil)
+                 .into_any_element()
+@@ -14720,7 +14756,7 @@
+                 .flex_row()
+                 .items_center()
+                 .gap(px(10.))
+-                .child(div().size(px(8.)).flex_none().rounded(rayon(8.)).bg(th().accent))
++                .child(div().size(px(8.)).flex_none().rounded(rayon(8.)).bg(crate::accent_fond()))
+                 .child(
+                     div()
+                         .flex_1()
+@@ -14739,7 +14775,7 @@
+                 let texte = if *f >= 0. { format!("{} {} %", t("Téléchargement…"), (f * 100.) as u32) } else { t("Téléchargement…").into() };
+                 col = col.child(petit(texte, th().texte_pale)).child(
+                     div().h(px(6.)).w_full().rounded(rayon(3.)).bg(th().trait_fin).child(
+-                        div().h_full().rounded(rayon(3.)).bg(th().accent).w(gpui::relative(if *f >= 0. { *f } else { 0.3 })),
++                        div().h_full().rounded(rayon(3.)).bg(crate::accent_fond()).w(gpui::relative(if *f >= 0. { *f } else { 0.3 })),
+                     ),
+                 );
+             }
+@@ -14926,7 +14962,7 @@
+         .h(px(14.))
+         .px(px(4.))
+         .rounded(rayon(999.))
+-        .bg(th().accent)
++        .bg(crate::accent_fond())
+         .border_1()
+         .border_color(ton(blanc(0.9), th().rail))
+         .flex()
+@@ -15442,7 +15478,9 @@
+         "Une photo de votre ordinateur" => "A photo from your computer",
+         "Utiliser plutôt un code QR" => "Use a QR code instead",
+         "Verre" => "Glass",
+-        "Verre clair sur halos pastel." => "Light glass over pastel halos.",
++        "Verre sombre aux couleurs du fond d’écran." => "Dark glass in your wallpaper colors.",
++        "Couleurs du fond d’écran" => "Wallpaper colors",
++        "Les couleurs suivent automatiquement le fond d’écran. Le verre reste sombre." => "Colors follow your wallpaper automatically. Glass always stays dark.",
+         "Vos SMS et RCS de Google Messages, avec tout l'historique, sur votre bureau." => "Your Google Messages SMS and RCS, with full history, on your desktop.",
+         "Votre fiche sur le téléphone" => "Your contact card on the phone",
+         "Voyages" => "Travel",
+@@ -15994,6 +16032,7 @@
+         ANGLAIS.store(reglages.langue == "en", std::sync::atomic::Ordering::Relaxed);
+         // Flatpak, snap: the icon comes from the package, the switch is hidden.
+         ICONE_EST_BLANCHE.store(reglages.icone == "blanche" && !paquet_confine(), Ordering::Relaxed);
++        rafraichir_verre();
+         appliquer_theme(Theme::depuis(&reglages.theme), &reglages.teinte, cx);
+ 
+         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);

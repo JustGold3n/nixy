@@ -1,0 +1,250 @@
+--- a/cli/template/example/suzuha/overlay/utility/notifications.rs
++++ b/cli/template/example/suzuha/overlay/utility/notifications.rs
+@@ -262,14 +262,17 @@
+     let mut layers: Vec<Box<dyn Widget>> = vec![Box::new(body)];
+ 
+     // the top of the card runs its default action, the buttons below keep their own clicks
+-    if notification.has_default_action() {
++    if notification.can_activate() {
+         let id = notification.id();
+ 
+         let click = Rectangle::new()
+             .width(width)
+-            .height(padding.top + centering + top_height)
++            .height(if notification.actions().is_empty() { height } else { padding.top + centering + top_height })
+             .cursor(Pointer)
+-            .on_click(move |_| Notifications::click(id));
++            .on_click(move |_| {
++                super::close(&mut Overlay::write());
++                Notifications::click(id);
++            });
+ 
+         layers.push(Box::new(click));
+     }
+@@ -504,7 +507,10 @@
+             .align_child(Center, Center)
+             .cursor(Pointer)
+             .on_hover(move |inside| hover(hover_name.clone(), inside))
+-            .on_click(move |_| Notifications::invoke(id, &key))
++            .on_click(move |_| {
++                super::close(&mut Overlay::write());
++                Notifications::invoke(id, &key);
++            })
+             .child(label);
+ 
+         buttons.push(Box::new(button));
+--- a/src/services/notifications/notification.rs
++++ b/src/services/notifications/notification.rs
+@@ -5,6 +5,8 @@
+     pub(crate) id: u32,
+ 
+     pub(crate) app_name: String,
++
++    pub(crate) desktop_entry: String,
+ 
+     pub(crate) summary: String,
+ 
+@@ -86,6 +88,10 @@
+     }
+ 
+     // whether clicking the notification itself does something, see Notifications::click
++    pub fn can_activate(&self) -> bool {
++        self.has_default || super::valid_desktop_entry(&self.desktop_entry)
++    }
++
+     pub fn has_default_action(&self) -> bool {
+         self.has_default
+     }
+--- a/src/services/notifications/server.rs
++++ b/src/services/notifications/server.rs
+@@ -66,6 +66,7 @@
+         id: 0,
+ 
+         app_name: String::from(app_name.text()),
++        desktop_entry: String::from(hints.get("desktop-entry").text()),
+         summary: String::from(summary.text()),
+         body: String::from(body.text()),
+         icon: String::from(icon.text()),
+@@ -147,6 +148,10 @@
+ }
+ 
+ // the sender hears which button was pressed, and does the rest itself
++pub fn announce_activation(id: u32, token: &str) {
++    Bus::session().emit(PATH, INTERFACE, "ActivationToken", &[Argument::from(id), Argument::from(token)]);
++}
++
+ pub fn announce_action(id: u32, key: &str) {
+     let arguments = [Argument::from(id), Argument::from(key)];
+ 
+--- a/src/services/notifications.rs
++++ b/src/services/notifications.rs
+@@ -73,33 +73,75 @@
+ 
+     // a button was pressed, pass the key from notification.actions()
+     pub fn invoke(id: u32, key: &str) {
+-        Self::write().run_action(id, key);
+-    }
+-
+-    // the notification itself was clicked: its default action, or a dismiss when it has none
++        let key = key.to_owned();
++        let notification = Self::read().list.iter().find(|n| n.id == id).cloned();
++        let Some(notification) = notification else { return; };
++        crate::wayland::activation::with_token(move |token| {
++            let invoke = move || {
++                let mut notifications = Self::write();
++                // A sender may replace or recall it during the Wayland round trip.
++                if notifications.list.iter().any(|n| n.id == id && n.received == notification.received) {
++                    notifications.run_action(id, &key, token.as_deref());
++                }
++            };
++            // Birdtray preserves hidden windows, even if Thunderbird remaps them.
++            // Reveal explicitly before asking Thunderbird to select the notified mail.
++            if notification.app_name.eq_ignore_ascii_case("thunderbird")
++                || notification.desktop_entry.trim_end_matches(".desktop").eq_ignore_ascii_case("thunderbird") {
++                std::thread::spawn(move || {
++                    let _ = std::process::Command::new("@birdtray@")
++                        .arg("--show-tb").status();
++                    invoke();
++                });
++            } else {
++                invoke();
++            }
++        });
++    }
++
++    // Prefer the sender's action: only the app knows the exact message or conversation.
+     pub fn click(id: u32) {
+-        let mut notifications = Self::write();
+-
+-        let has_default = notifications
+-            .list
+-            .iter()
+-            .any(|notification| notification.id == id && notification.has_default);
+-
+-        if has_default {
+-            notifications.run_action(id, server::DEFAULT_ACTION);
+-        } else {
+-            notifications.close(id, Reason::Dismissed);
++        let notification = Self::read().list.iter().find(|n| n.id == id).cloned();
++        let Some(notification) = notification else { return; };
++        if notification.has_default {
++            Self::invoke(id, server::DEFAULT_ACTION);
++        } else if valid_desktop_entry(&notification.desktop_entry) {
++            crate::wayland::activation::with_token(move |token| {
++                let mut notifications = Self::write();
++                if !notifications.list.iter().any(|n| n.id == id && n.received == notification.received) {
++                    return;
++                }
++                // Pass an installed desktop ID as one argument, never through a shell.
++                let mut command = std::process::Command::new("@gtkLaunch@");
++                command.arg(&notification.desktop_entry);
++                if let Some(token) = token {
++                    command.env("XDG_ACTIVATION_TOKEN", token);
++                }
++                if let Ok(mut child) = command.spawn() {
++                    std::thread::spawn(move || { let _ = child.wait(); });
++                    if !notification.resident {
++                        notifications.close(id, Reason::Dismissed);
++                    }
++                }
++            });
+         }
+     }
+ 
+     // the spec closes a notification once an action ran, unless it asked to stay
+-    fn run_action(&mut self, id: u32, key: &str) {
++    fn run_action(&mut self, id: u32, key: &str, token: Option<&str>) {
+         let Some(notification) = self.list.iter().find(|notification| notification.id == id) else {
+             return;
+         };
+ 
+         let resident = notification.resident;
+ 
++        if !(key == server::DEFAULT_ACTION && notification.has_default)
++            && !notification.actions.iter().any(|action| action.key == key) {
++            return;
++        }
++        if let Some(token) = token {
++            server::announce_activation(id, token);
++        }
+         server::announce_action(id, key);
+ 
+         if !resident {
+@@ -148,3 +190,12 @@
+         server::announce_closed(id, reason);
+     }
+ }
++
++// Desktop IDs are basenames, never paths or command-line options.
++fn valid_desktop_entry(entry: &str) -> bool {
++    !entry.is_empty() && !entry.starts_with(['.', '-'])
++        && entry.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
++}
++
++#[cfg(test)]
++mod tests;
+--- a/src/wayland/pointer.rs
++++ b/src/wayland/pointer.rs
+@@ -1,8 +1,8 @@
+ use smithay_client_toolkit::seat::pointer::{
+     AxisScroll, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, CursorIcon, PointerEvent, PointerEventKind,
+-    PointerHandler,
++    PointerHandler, PointerData,
+ };
+-use wayland_client::{Connection, QueueHandle, protocol::wl_pointer::WlPointer};
++use wayland_client::{Connection, QueueHandle, Proxy, protocol::wl_pointer::WlPointer};
+ 
+ use crate::input::PIXELS_PER_LINE;
+ use crate::scale::ScaleFactor;
+@@ -15,13 +15,25 @@
+         &mut self,
+         _: &Connection,
+         _: &QueueHandle<Self>,
+-        _: &WlPointer,
++        pointer: &WlPointer,
+         events: &[PointerEvent],
+     ) {
+         let mut handled_on = Vec::new();
+ 
+         for event in events {
+-            if self.handle_pointer(event) {
++            let input = match (&self.activation, &event.kind, pointer.data::<PointerData<()>>()) {
++                (Some(manager), PointerEventKind::Release { serial, .. }, Some(data)) => {
++                    Some(super::activation::Input {
++                        manager: manager.clone(), qh: self.qh.clone(),
++                        seat: data.seat().clone(), surface: event.surface.clone(), serial: *serial,
++                    })
++                }
++                _ => None,
++            };
++            super::activation::INPUT.with_borrow_mut(|context| *context = input);
++            let handled = self.handle_pointer(event);
++            super::activation::INPUT.with_borrow_mut(|context| *context = None);
++            if handled {
+                 handled_on.push(event.surface.clone());
+             }
+         }
+--- a/src/wayland.rs
++++ b/src/wayland.rs
+@@ -1,4 +1,5 @@
++pub(crate) mod activation;
+ mod clipboard;
+ mod compositor;
+ mod dropped;
+ mod keyboard;
+@@ -62,6 +63,7 @@
+     seat: SeatState,
+ 
+     // kept so new windows can be made while the shell runs
++    activation: Option<smithay_client_toolkit::reexports::protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1>,
+     compositor: CompositorState,
+     layer_shell: LayerShell,
+     xdg_shell: XdgShell,
+@@ -147,6 +149,7 @@
+             output: OutputState::new(&globals, &qh),
+             seat: SeatState::new(&globals, &qh),
+ 
++            activation: globals.bind(&qh, 1..=1, ()).ok(),
+             compositor,
+             layer_shell,
+             xdg_shell,

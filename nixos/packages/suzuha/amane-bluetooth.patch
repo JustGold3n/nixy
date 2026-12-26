@@ -1,0 +1,137 @@
+--- a/src/services/bluetooth.rs
++++ b/src/services/bluetooth.rs
+@@ -1,6 +1,5 @@
+ mod device;
+ 
+-use std::mem;
+ use std::thread;
+ use std::time::Duration;
+ 
+@@ -32,56 +31,34 @@
+  */
+ impl Service for Bluetooth {
+     fn new() -> Self {
+-        let mut bluetooth = Self::default();
+-
+-        bluetooth.update();
+-
+-        bluetooth
++        fetch()
+     }
+ 
+     fn interval() -> Duration {
+         Duration::from_secs(2)
+     }
+ 
+-    fn update(&mut self) -> bool {
+-        // read from scratch and compared at the end, the device list is rebuilt every poll
+-        let before = mem::take(self);
+-
+-        let objects = Bus::system().call(BLUEZ, "/", OBJECT_MANAGER, "GetManagedObjects", &[]);
+-
+-        let Value::Map(objects) = objects else {
+-            return *self != before;
+-        };
+-
+-        for (path, interfaces) in &objects {
+-            let adapter = interfaces.get(ADAPTER);
+-
+-            // the first adapter wins, most machines only have one
+-            if adapter != &Value::Nothing && self.adapter.is_none() {
+-                self.adapter = Some(path.clone());
+-
+-                self.powered = adapter.get("Powered").bool();
+-                self.scanning = adapter.get("Discovering").bool();
+-            }
+-
+-            if interfaces.get(DEVICE) != &Value::Nothing {
+-                self.devices
+-                    .push(BluetoothDevice::from_interfaces(path, interfaces));
+-            }
++    fn listen() {
++        loop {
++            thread::sleep(Self::interval());
++            Self::refresh();
+         }
+-
+-        // connected first, then paired, then by name
+-        self.devices.sort_by_key(|device| {
+-            let order = (!device.connected, !device.paired);
+-
+-            (order, device.name.to_lowercase())
+-        });
+-
+-        *self != before
+     }
+ }
+ 
+ impl Bluetooth {
++    // BlueZ can stall while devices reconnect after wake. Keep its I/O outside
++    // the write guard so drawing always sees the previous complete snapshot.
++    fn refresh() {
++        let fresh = fetch();
++        let mut bluetooth = Self::write();
++        if *bluetooth == fresh {
++            bluetooth.quiet();
++        } else {
++            *bluetooth = fresh;
++        }
++    }
++
+     pub fn available(&self) -> bool {
+         self.adapter.is_some()
+     }
+@@ -108,7 +85,7 @@
+ 
+             Bus::system().set_property(BLUEZ, &adapter, ADAPTER, "Powered", value);
+ 
+-            Self::write().update();
++            Self::refresh();
+         });
+     }
+ 
+@@ -157,7 +134,7 @@
+     thread::spawn(move || {
+         Bus::system().call(BLUEZ, &adapter, ADAPTER, method, &arguments);
+ 
+-        Bluetooth::write().update();
++        Bluetooth::refresh();
+     });
+ }
+ 
+@@ -176,7 +153,34 @@
+         for method in methods {
+             Bus::system().call(BLUEZ, &device, DEVICE, method, &[]);
+ 
+-            Bluetooth::write().update();
++            Bluetooth::refresh();
+         }
+     });
+ }
++
++// Construct the next snapshot without holding the published service state.
++fn fetch() -> Bluetooth {
++    let mut bluetooth = Bluetooth::default();
++    let objects = Bus::system().call(BLUEZ, "/", OBJECT_MANAGER, "GetManagedObjects", &[]);
++    let Value::Map(objects) = objects else {
++        return bluetooth;
++    };
++    for (path, interfaces) in &objects {
++        let adapter = interfaces.get(ADAPTER);
++        if adapter != &Value::Nothing && bluetooth.adapter.is_none() {
++            bluetooth.adapter = Some(path.clone());
++            bluetooth.powered = adapter.get("Powered").bool();
++            bluetooth.scanning = adapter.get("Discovering").bool();
++        }
++        if interfaces.get(DEVICE) != &Value::Nothing {
++            bluetooth.devices.push(BluetoothDevice::from_interfaces(path, interfaces));
++        }
++    }
++    bluetooth.devices.sort_by_key(|device| {
++        ((!device.connected, !device.paired), device.name.to_lowercase())
++    });
++    bluetooth
++}
++
++#[cfg(test)]
++mod tests;

@@ -15,7 +15,7 @@
     };
   };
 in {
-  home.sessionVariables.TERMINAL = "foot";
+  home.sessionVariables.TERMINAL = lib.mkDefault "foot";
 
   programs.foot = {
     enable = true;

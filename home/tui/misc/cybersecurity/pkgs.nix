@@ -25,7 +25,7 @@
   dig
   nmap
   samba
-  hydra
+  thc-hydra
   pkgs.nur.repos.anotherhadi.revshell
 
   # Reverse

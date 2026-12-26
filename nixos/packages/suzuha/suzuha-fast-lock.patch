@@ -1,0 +1,195 @@
+--- a/src/wayland/lock.rs
++++ b/src/wayland/lock.rs
+@@ -1,7 +1,13 @@
+-use smithay_client_toolkit::session_lock::{
+-    SessionLock, SessionLockHandler, SessionLockSurface, SessionLockSurfaceConfigure,
++use smithay_client_toolkit::{
++    session_lock::{
++        SessionLock, SessionLockHandler, SessionLockSurface, SessionLockSurfaceConfigure,
++    },
++    shm::slot::SlotPool,
+ };
+-use wayland_client::{Connection, QueueHandle, protocol::wl_output::WlOutput};
++use wayland_client::{
++    Connection, QueueHandle,
++    protocol::{wl_output::WlOutput, wl_shm::Format},
++};
+ 
+ use crate::{Lock, Service};
+ 
+@@ -16,11 +22,6 @@
+         let (Some(view), Some(session_lock)) = (self.lock_view, &self.session_lock) else {
+             return;
+         };
+-
+-        // monitors described before the lock is granted get their screens in locked()
+-        if !session_lock.is_locked() {
+-            return;
+-        }
+ 
+         let already_open = self.windows.iter().any(|window| {
+             matches!(window.role, Role::Lock(_)) && window.output.as_ref() == Some(&output)
+@@ -69,8 +70,13 @@
+             return;
+         };
+ 
+-        // the lock screens open once the compositor answers that the session is locked
+         self.session_lock = Some(session_lock);
++
++        // Niri waits for painted lock surfaces before acknowledging the lock.
++        let outputs: Vec<WlOutput> = self.output.outputs().collect();
++        for output in outputs {
++            self.open_lock(output);
++        }
+     }
+ 
+     // runs on every wake, since that is when a finished pam check shows up
+@@ -117,6 +123,8 @@
+         }
+         // Start only after the compositor has confirmed the session is locked.
+         Lock::start_fingerprint();
++        // Catch up on desktop updates deferred while the lock was being prepared.
++        self.request_frames();
+     }
+ 
+     // the compositor refused, most likely because another locker already holds the session
+@@ -137,13 +145,40 @@
+         configure: SessionLockSurfaceConfigure,
+         _: u32,
+     ) {
+-        let Some(window) = self.window(lock_surface.wl_surface()) else {
++        let Some(window) = self
++            .windows
++            .iter_mut()
++            .find(|window| window.role.wl_surface() == lock_surface.wl_surface())
++        else {
+             return;
+         };
+ 
+         // a lock screen always covers its whole monitor
+         let (width, height) = configure.new_size;
+ 
++        // Cover the output before GPU drawing or wallpaper decoding can hit Niri's deadline.
++        if window.width == 0 {
++            let stride = width as i32 * 4;
++            let mut pool = SlotPool::new(height as usize * stride as usize, &self.shm)
++                .expect("failed to allocate initial lock frame");
++            let (buffer, canvas) = pool
++                .create_buffer(width as i32, height as i32, stride, Format::Xrgb8888)
++                .expect("failed to create initial lock buffer");
++            canvas.fill(0);
++            let surface = lock_surface.wl_surface();
++            buffer
++                .attach_to(surface)
++                .expect("failed to attach initial lock buffer");
++            surface.damage_buffer(0, 0, width as i32, height as i32);
++            window.width = width;
++            window.height = height;
++            window.request_frame();
++            self.connection
++                .flush()
++                .expect("failed to send initial lock frame");
++            return;
++        }
++
+         window.resize(width, height);
+     }
+ }
+--- a/cli/template/example/suzuha/lock_screen/curtain.rs
++++ b/cli/template/example/suzuha/lock_screen/curtain.rs
+@@ -11,11 +11,7 @@
+ 
+ const PAM_POLL: Duration = Duration::from_millis(50);
+ 
+-/*
+- * the desktop around a lock: its items fade out, then the wallpaper
+- * darkens to the lock screen's dim, so the lock screen opens seamlessly;
+- * unlocking plays it backwards
+- */
++// Hide the desktop immediately when locking; animate it back after authentication.
+ pub struct Curtain {
+     // the bar, panels, cards and screen mask, 1 while shown
+     pub items: Glide,
+@@ -44,24 +40,17 @@
+     }
+ }
+ 
+-// blocks until the session is locked; a lock already on its way is left alone
++// Requests the lock immediately; a lock already on its way is left alone.
+ pub fn close() {
+-    {
+-        let mut curtain = Curtain::write();
++    let mut curtain = Curtain::write();
+ 
+-        if curtain.closing {
+-            return;
+-        }
+-
+-        curtain.closing = true;
+-        curtain.items.to(0.0);
++    if curtain.closing {
++        return;
+     }
+ 
+-    thread::sleep(motion::paced(FADE));
+-
+-    Curtain::write().dark.to(1.0);
+-
+-    thread::sleep(motion::paced(DARKEN));
++    curtain.closing = true;
++    curtain.items = motion::effects(0.0, FADE);
++    curtain.dark = motion::effects(1.0, DARKEN);
+ 
+     // nixtop configures English (US) first. Finish switching before the
+     // password field opens, regardless of which path requested the lock.
+@@ -95,3 +84,6 @@
+     curtain.items.to(1.0);
+     curtain.closing = false;
+ }
++
++#[cfg(test)]
++mod tests;
+--- a/cli/template/example/suzuha/lock_screen.rs
++++ b/cli/template/example/suzuha/lock_screen.rs
+@@ -43,6 +43,8 @@
+ 
+     // the compositor sizes lock screens to the monitor, so the window's own size is never used
+     LayerWindow::new().width(1.0).height(1.0).child(Stack::new(children![
++        // Image decoding is asynchronous; the first lock frame must be opaque.
++        Rectangle::new().width(Parent).height(Parent).fill(Color::BLACK),
+         background,
+         dim,
+         clock(width, height),
+--- a/src/wayland/windows.rs
++++ b/src/wayland/windows.rs
+@@ -108,7 +108,14 @@
+ 
+     // a service or handler may have changed what any of the windows shows
+     pub fn request_frames(&mut self) {
++        let locking = self
++            .session_lock
++            .as_ref()
++            .is_some_and(|lock| !lock.is_locked());
+         for window in &mut self.windows {
++            if locking && !matches!(window.role, Role::Lock(_)) {
++                continue;
++            }
+             window.request_frame();
+         }
+     }
+@@ -128,7 +135,15 @@
+             return;
+         };
+ 
++        let locking = self
++            .session_lock
++            .as_ref()
++            .is_some_and(|lock| !lock.is_locked());
+         for window in &mut self.windows {
++            // Prioritize the first lock frames while the compositor waits for them.
++            if locking && !matches!(window.role, Role::Lock(_)) {
++                continue;
++            }
+             if window.reads.is_disjoint(&changed) {
+                 continue;
+             }

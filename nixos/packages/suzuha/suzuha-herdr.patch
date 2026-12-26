@@ -1,0 +1,283 @@
+--- a/cli/template/example/suzuha/integrations.rs
++++ b/cli/template/example/suzuha/integrations.rs
+@@ -5,5 +5,4 @@
+ mod spotify;
+ mod terminal;
+-mod tmux;
+ mod vesktop;
+
+@@ -18,8 +17,7 @@
+
+ // the settings key and the writer of each program that takes the shell's colors
+-const PROGRAMS: [(&str, fn(&Theme)); 8] = [
++const PROGRAMS: [(&str, fn(&Theme)); 7] = [
+     ("integration_gtk", gtk::export),
+     ("integration_terminal", terminal::export),
+-    ("integration_tmux", tmux::export),
+     ("integration_neovim", neovim::export),
+     ("integration_vesktop", vesktop::export),
+--- a/cli/template/example/suzuha/overlay/launcher/results.rs
++++ b/cli/template/example/suzuha/overlay/launcher/results.rs
+@@ -7,7 +7,7 @@
+ use crate::settings::Settings;
+
+-// "> " opens the command palette, "!" lists tmux sessions
++// "> " opens the command palette, "!" lists herdr sessions
+ const COMMAND_PREFIX: &str = ">";
+-const TMUX_PREFIX: &str = "!";
++const HERDR_PREFIX: &str = "!";
+
+ pub enum Kind {
+@@ -40,8 +40,8 @@
+     Pomodoro,
+
+-    // switches the search to tmux sessions
+-    TmuxCommand,
+-
+-    Tmux(String),
++    // switches the search to herdr sessions
++    HerdrCommand,
++
++    Herdr(String),
+ }
+
+@@ -59,6 +59,6 @@
+
+ pub fn empty_text(query: &str) -> &'static str {
+-    if query.starts_with(TMUX_PREFIX) {
+-        return "No tmux sessions found";
++    if query.starts_with(HERDR_PREFIX) {
++        return "No herdr sessions found";
+     }
+
+@@ -71,6 +71,6 @@
+
+ pub fn find(query: &str, sessions: &[String]) -> Vec<Entry> {
+-    if let Some(search) = query.strip_prefix(TMUX_PREFIX) {
+-        return tmux(&search.trim().to_lowercase(), sessions);
++    if let Some(search) = query.strip_prefix(HERDR_PREFIX) {
++        return herdr(&search.trim().to_lowercase(), sessions);
+     }
+
+@@ -130,5 +130,5 @@
+         ("Color scheme", "\u{f03d8}", "command_colors", Kind::Colors),
+         ("Keep Awake", "\u{f00f4}", "command_keepawake", Kind::KeepAwake),
+-        ("Tmux sessions", "\u{f018d}", "command_tmux", Kind::TmuxCommand),
++        ("Herdr sessions", "\u{f018d}", "command_herdr", Kind::HerdrCommand),
+         ("Wallpapers", "\u{f02e9}", "command_wallpapers", Kind::Wallpapers),
+         ("Converter", "\u{f04e1}", "command_converter", Kind::Converter),
+@@ -160,5 +160,5 @@
+ }
+
+-fn tmux(search: &str, sessions: &[String]) -> Vec<Entry> {
++fn herdr(search: &str, sessions: &[String]) -> Vec<Entry> {
+     let mut found = Vec::new();
+
+@@ -172,5 +172,5 @@
+             description: None,
+             glyph: None,
+-            kind: Kind::Tmux(session.clone()),
++            kind: Kind::Herdr(session.clone()),
+         });
+     }
+@@ -180,17 +180,29 @@
+
+ pub fn read_sessions() -> Vec<String> {
+-    let listed = amane::output("tmux list-sessions -F '#{session_name}'");
+-
+-    let mut sessions = Vec::new();
+-
+-    for line in listed.lines() {
+-        let name = line.trim();
+-
+-        if !name.is_empty() {
+-            sessions.push(String::from(name));
+-        }
+-    }
+-
+-    sessions
++    let Ok(listed) = Command::new("@herdr@")
++        .args(["session", "list", "--json"])
++        .output()
++    else {
++        return Vec::new();
++    };
++    if !listed.status.success() {
++        return Vec::new();
++    }
++    parse_sessions(&listed.stdout)
++}
++
++fn parse_sessions(listed: &[u8]) -> Vec<String> {
++    let Ok(listed) = serde_json::from_slice::<serde_json::Value>(listed) else {
++        return Vec::new();
++    };
++    let Some(sessions) = listed.get("sessions").and_then(|value| value.as_array()) else {
++        return Vec::new();
++    };
++    // Include saved sessions: attaching restores their layout after a restart.
++    sessions.iter()
++        .filter_map(|session| session.get("name")?.as_str())
++        .filter(|name| !name.is_empty())
++        .map(String::from)
++        .collect()
+ }
+
+@@ -211,5 +223,5 @@
+ fn attach_command(terminal: &str, session: &str) -> Command {
+     let mut command = Command::new(terminal);
+-    command.args(["--", "tmux", "attach-session", "-t", session]);
++    command.args(["--", "@herdr@", "session", "attach", session]);
+     command
+ }
+@@ -222,6 +234,24 @@
+
+     #[test]
++    fn lists_running_and_saved_sessions_without_parsing_names_as_text() {
++        let sessions = br#"{"sessions":[
++            {"name":"default","running":true},
++            {"name":"saved-project","running":false},
++            {"name":"quoted\"name","running":true},
++            {"name":""}, {"name":42}, {}
++        ]}"#;
++        assert_eq!(parse_sessions(sessions), ["default", "saved-project", "quoted\"name"]);
++    }
++
++    #[test]
++    fn invalid_or_empty_session_responses_are_empty() {
++        for input in [b"not json".as_slice(), b"{}", b"{\"sessions\":null}", b"{\"sessions\":[]}"] {
++            assert!(parse_sessions(input).is_empty());
++        }
++    }
++
++    #[test]
+     fn session_names_are_literal_arguments_not_shell_programs() {
+-        let root = std::env::temp_dir().join(format!("suzuha-tmux-test-{}", std::process::id()));
++        let root = std::env::temp_dir().join(format!("suzuha-herdr-test-{}", std::process::id()));
+         fs::create_dir(&root).unwrap();
+         let terminal = root.join("terminal with spaces");
+@@ -233,5 +263,5 @@
+         assert!(output.status.success());
+         assert_eq!(String::from_utf8(output.stdout).unwrap(),
+-                   format!("--\ntmux\nattach-session\n-t\n{session}\n"));
++                   format!("--\n@herdr@\nsession\nattach\n{session}\n"));
+         assert!(!root.join("INJECTION_MARKER").exists());
+         fs::remove_dir_all(root).unwrap();
+--- a/cli/template/example/suzuha/overlay/launcher.rs
++++ b/cli/template/example/suzuha/overlay/launcher.rs
+@@ -294,6 +294,6 @@
+     };
+
+-    // a tmux session has no icon, so its name starts at the edge
+-    let is_session = matches!(entry.kind, Kind::Tmux(_));
++    // a herdr session has no icon, so its name starts at the edge
++    let is_session = matches!(entry.kind, Kind::Herdr(_));
+
+     let show_icon = Settings::read().flag("launcher_icons") && !is_session;
+@@ -413,8 +413,8 @@
+     match command {
+         "show" => show(&mut overlay),
+-        "showTmux" => {
++        "showHerdr" => {
+             show(&mut overlay);
+
+-            search_tmux(&mut overlay);
++            search_herdr(&mut overlay);
+         }
+         "hide" => overlay.launcher.hide(),
+@@ -469,6 +469,6 @@
+ }
+
+-// switches the search to tmux sessions, as if "!" was typed
+-fn search_tmux(overlay: &mut Overlay) {
++// switches the search to herdr sessions, as if "!" was typed
++fn search_herdr(overlay: &mut Overlay) {
+     overlay.query = String::from("!");
+     overlay.sessions = results::read_sessions();
+@@ -571,5 +571,5 @@
+     }
+
+-    // tmux sessions are listed once, when the search switches to them
++    // herdr sessions are listed once, when the search switches to them
+     if !overlay.clipboard_mode && query.starts_with('!') && !overlay.query.starts_with('!') {
+         overlay.sessions = results::read_sessions();
+@@ -701,7 +701,7 @@
+         }
+
+-        Kind::TmuxCommand => search_tmux(&mut overlay),
+-
+-        Kind::Tmux(session) => {
++        Kind::HerdrCommand => search_herdr(&mut overlay),
++
++        Kind::Herdr(session) => {
+             if results::attach(session) && close {
+                 overlay.launcher.hide();
+--- a/cli/template/example/suzuha/settings/pages/behavior.rs
++++ b/cli/template/example/suzuha/settings/pages/behavior.rs
+@@ -8,5 +8,5 @@
+         "launcher_close_on_launch",
+         "Close launcher after launch",
+-        "Dismiss the launcher after starting an app or tmux session",
++        "Dismiss the launcher after starting an app or herdr session",
+     );
+
+--- a/cli/template/example/suzuha/settings/pages/integrations.rs
++++ b/cli/template/example/suzuha/settings/pages/integrations.rs
+@@ -5,5 +5,5 @@
+
+ // the key, title, what the row says, and what turning it on does
+-const INTEGRATIONS: [(&str, &str, &str, &str); 8] = [
++const INTEGRATIONS: [(&str, &str, &str, &str); 7] = [
+     (
+         "integration_gtk",
+@@ -15,12 +15,6 @@
+         "integration_terminal",
+         "Terminals",
+-        "Kitty and foot",
++        "Kitty, foot and Herdr",
+         "This overwrites the kitty and foot palette files, reloads kitty windows, signals all running foot processes, and writes color escape sequences to their terminals.",
+-    ),
+-    (
+-        "integration_tmux",
+-        "tmux",
+-        "Status line and pane colors",
+-        "This overwrites tmux-colors.conf and asks running tmux servers to source that file.",
+     ),
+     (
+--- a/cli/template/example/suzuha/settings/pages/launcher.rs
++++ b/cli/template/example/suzuha/settings/pages/launcher.rs
+@@ -52,5 +52,5 @@
+     switch::add(page, "command_colors", "Color scheme command", "Show Color scheme in command mode");
+     switch::add(page, "command_keepawake", "Keep Awake command", "Show Keep Awake in command mode");
+-    switch::add(page, "command_tmux", "Tmux command", "Show Tmux sessions in command mode");
++    switch::add(page, "command_herdr", "Herdr command", "Show Herdr sessions in command mode");
+     switch::add(page, "command_wallpapers", "Wallpaper command", "Show Wallpapers in command mode");
+     switch::add(page, "command_converter", "Converter command", "Show Converter in command mode");
+--- a/cli/template/example/suzuha/settings/store.rs
++++ b/cli/template/example/suzuha/settings/store.rs
+@@ -7,5 +7,5 @@
+
+ // every setting and the value it has until changed
+-const DEFAULTS: [(&str, &str); 72] = [
++const DEFAULTS: [(&str, &str); 71] = [
+     // appearance
+     ("blur_strength", "1"),
+@@ -45,5 +45,5 @@
+     ("command_colors", "true"),
+     ("command_keepawake", "true"),
+-    ("command_tmux", "true"),
++    ("command_herdr", "true"),
+     ("command_wallpapers", "true"),
+     ("command_converter", "true"),
+@@ -83,5 +83,4 @@
+     ("integration_gtk", "false"),
+     ("integration_terminal", "false"),
+-    ("integration_tmux", "false"),
+     ("integration_neovim", "false"),
+     ("integration_vesktop", "false"),
+--- a/cli/template/example/Cargo.toml
++++ b/cli/template/example/Cargo.toml
+@@ -8,2 +8,3 @@
+ [dependencies]
+ amane = { path = "../../.." }
++serde_json = "1"

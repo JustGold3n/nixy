@@ -12,10 +12,10 @@
     "semantic_hash": "b1ceeab4fb10ae3f60a0f8ca751b58ed"
   },
   "AGENTS.md": {
-    "mtime": 1791461980.6410937,
-    "seen": 1791463542.8796608,
-    "ast_hash": "8b7ca6ff59e4e8e4198c0b4dbe16e2d3",
-    "semantic_hash": "8b7ca6ff59e4e8e4198c0b4dbe16e2d3"
+    "mtime": 1794650101.1789808,
+    "seen": 1794650514.6946673,
+    "ast_hash": "bca8f7ae469ae4a0a3ccdc1d76b770f2",
+    "semantic_hash": ""
   },
   "README.md": {
     "mtime": 1793271821.197617,
@@ -24,15 +24,15 @@
     "semantic_hash": ""
   },
   "docs/CONTRIBUTING.md": {
-    "mtime": 1794005839.0069458,
-    "seen": 1794006039.7408693,
-    "ast_hash": "111275f962f955de3b420e44af096e70",
+    "mtime": 1794831737.2789118,
+    "seen": 1794831802.215889,
+    "ast_hash": "1520b075a49423bef97d9578e9d2ea8b",
     "semantic_hash": ""
   },
   "docs/NEOVIM.md": {
-    "mtime": 1793909603.1578062,
-    "seen": 1793964242.4912264,
-    "ast_hash": "45f1c3c5746f37a14ef007e9ad76ed32",
+    "mtime": 1796206262.9739401,
+    "seen": 1796207461.713619,
+    "ast_hash": "53634527f540dd49359bced786bb2054",
     "semantic_hash": ""
   },
   "docs/SERVER.md": {
@@ -90,9 +90,9 @@
     "semantic_hash": ""
   },
   "nixos/packages/suzuha/suzuha-clipboard.rs": {
-    "mtime": 1792912063.4619536,
-    "seen": 1793216478.8821259,
-    "ast_hash": "437e7c1ace3e13932f422fd605be02be",
+    "mtime": 1796749949.4407468,
+    "seen": 1796750036.0569274,
+    "ast_hash": "54c4226806a959d742ca8bc57c2e335c",
     "semantic_hash": ""
   },
   "nixos/packages/suzuha/suzuha-focus.rs": {
@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "nixos/packages/suzuha/suzuha-battery-care.rs": {
-    "mtime": 1794217987.8909302,
-    "seen": 1794218195.1965454,
-    "ast_hash": "86edf766fc9a15bd919142e9c2245fd1",
+    "mtime": 1795105983.5917048,
+    "seen": 1795106000.1132915,
+    "ast_hash": "1571a9d93d7b6987ea8be5efcf777835",
     "semantic_hash": ""
   },
   "nixos/packages/suzuha/suzuha-private-dir.rs": {
@@ -162,9 +162,9 @@
     "semantic_hash": ""
   },
   "home/nvf/wallpaper.lua": {
-    "mtime": 1793964738.1881194,
-    "seen": 1793964755.787339,
-    "ast_hash": "2379918d10fc3d5b8aa24eedf937cc1c",
+    "mtime": 1795975133.644858,
+    "seen": 1795975157.66603,
+    "ast_hash": "21a45fc057db15e5d851eb36f5c80b57",
     "semantic_hash": ""
   },
   ".github/scripts/inject-exec.rs": {
@@ -174,9 +174,9 @@
     "semantic_hash": ""
   },
   "Cargo.toml": {
-    "mtime": 1794005153.1269674,
-    "seen": 1794006039.7408168,
-    "ast_hash": "08ea6d03eb6556828f9118df32135ebd",
+    "mtime": 1796030226.1689408,
+    "seen": 1796030353.037157,
+    "ast_hash": "a729e11bfa32ad8eff48634519ee98a1",
     "semantic_hash": ""
   },
   "home/system/niri/tools.rs": {
@@ -186,9 +186,9 @@
     "semantic_hash": ""
   },
   "home/system/suzuha-enable-integrations.rs": {
-    "mtime": 1794005789.3229475,
-    "seen": 1794006039.7408245,
-    "ast_hash": "a8aef10ce861e5256cf8e0e839d06704",
+    "mtime": 1797922522.533686,
+    "seen": 1797922620.259162,
+    "ast_hash": "959e5cc3332750b1ff4067c9e5b963eb",
     "semantic_hash": ""
   },
   "home/system/system-notifications/watch.rs": {
@@ -204,9 +204,9 @@
     "semantic_hash": ""
   },
   "home/tui/nixy/test-nixy.rs": {
-    "mtime": 1794308692.3108363,
-    "seen": 1794308833.2010176,
-    "ast_hash": "90e1cbfeeb5a12cbf0c73829a694a5fc",
+    "mtime": 1796918670.0771415,
+    "seen": 1796918751.5051067,
+    "ast_hash": "4fedb9404d06ce0b9de5203f3286d02d",
     "semantic_hash": ""
   },
   "nixos/battery-care/firmware.rs": {
@@ -258,9 +258,429 @@
     "semantic_hash": ""
   },
   "nixos/packages/suzuha/amane-dbus-signal-tests.rs": {
-    "mtime": 1794388989.450993,
-    "seen": 1794389972.6248782,
-    "ast_hash": "1be077a8947104a264b305edb5199242",
+    "mtime": 1794399762.3609731,
+    "seen": 1794400264.409129,
+    "ast_hash": "b36399cc8ef052a402e4bb03eb349217",
+    "semantic_hash": ""
+  },
+  "nixos/packages/suzuha/amane-bluetooth-tests.rs": {
+    "mtime": 1794399696.3099751,
+    "seen": 1794400264.4091268,
+    "ast_hash": "0c153341ca1282c10c76a1fed877de44",
+    "semantic_hash": ""
+  },
+  "home/lib/browser-startpage/search.js": {
+    "mtime": 1795105799.1177106,
+    "seen": 1795105893.381972,
+    "ast_hash": "f488457e1db1e74964e175609fba7998",
+    "semantic_hash": ""
+  },
+  "docs/configuration.md": {
+    "mtime": 1797922557.896685,
+    "seen": 1797922620.2592785,
+    "ast_hash": "395e1310e2f9198cb70d274f3f4de60f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/nixos-validation/SKILL.md": {
+    "mtime": 1794649682.172994,
+    "seen": 1794650514.6946588,
+    "ast_hash": "a0834899150403e5cec8128b53ab783e",
+    "semantic_hash": ""
+  },
+  "nixos/packages/suzuha/suzuha-calculator.rs": {
+    "mtime": 1794732084.3449864,
+    "seen": 1794732086.282469,
+    "ast_hash": "0ae32091c1b8ede7a804adfb909e8161",
+    "semantic_hash": ""
+  },
+  "home/tui/nixy/nixy.sh": {
+    "mtime": 1796918633.05403,
+    "seen": 1796918751.5051048,
+    "ast_hash": "b2cf35acb518d3d99f5e386d55f10a40",
+    "semantic_hash": ""
+  },
+  "docs/NIXY.md": {
+    "mtime": 1796918420.6479163,
+    "seen": 1796918751.505175,
+    "ast_hash": "c32e8e4ae126d6a70c4f03d472fe1bc0",
+    "semantic_hash": ""
+  },
+  "nixos/packages/suzuha/amane-notification-activation.rs": {
+    "mtime": 1794834189.1209462,
+    "seen": 1794834637.5276134,
+    "ast_hash": "9627454e9e5fce54dd24b95c206660bb",
+    "semantic_hash": ""
+  },
+  "nixos/packages/suzuha/amane-notification-tests.rs": {
+    "mtime": 1796760558.4862847,
+    "seen": 1796760642.8247957,
+    "ast_hash": "a1cc50c67427673209a67b7f35a78ec8",
+    "semantic_hash": ""
+  },
+  "nixos/packages/suzuha/suzuha-calendar-events.rs": {
+    "mtime": 1795098187.1729486,
+    "seen": 1795098231.945062,
+    "ast_hash": "1cdcf5bc59f2c6d83ae7659ec3306aa2",
+    "semantic_hash": ""
+  },
+  "nixos/packages/thunderbird-calendar/events-test.py": {
+    "mtime": 1795097213.728979,
+    "seen": 1795097567.989465,
+    "ast_hash": "0aa2faeb656e0705700d18f938d0d1a0",
+    "semantic_hash": ""
+  },
+  "nixos/packages/thunderbird-calendar/events.py": {
+    "mtime": 1795097271.3379772,
+    "seen": 1795097567.9894664,
+    "ast_hash": "d78652e1d0e7b8af696542f8ee02346c",
+    "semantic_hash": ""
+  },
+  "home/lib/browser-startpage/search.test.js": {
+    "mtime": 1795105799.1847105,
+    "seen": 1795105893.3819742,
+    "ast_hash": "1faf6d60b46e2b9c971b7a5a4c31a315",
+    "semantic_hash": ""
+  },
+  "home/gui/strata/wallpaper-theme.py": {
+    "mtime": 1796024931.601879,
+    "seen": 1796025066.3649392,
+    "ast_hash": "adc126b6784fd11b39d607ad9ccc07e2",
+    "semantic_hash": ""
+  },
+  "nixos/packages/suzuha/suzuha-strata.rs": {
+    "mtime": 1796024931.6368783,
+    "seen": 1796025066.3650386,
+    "ast_hash": "14b6b19155df4a625617d5221790f3e7",
+    "semantic_hash": ""
+  },
+  "nixos/packages/suzuha/amane-image-tests.rs": {
+    "mtime": 1796749949.3747468,
+    "seen": 1796750036.0569174,
+    "ast_hash": "d702cc62008c53f928cee85aa3bde667",
+    "semantic_hash": ""
+  },
+  "nixos/packages/suzuha/suzuha-wallpaper-tests.rs": {
+    "mtime": 1796025864.569085,
+    "seen": 1796025928.8320315,
+    "ast_hash": "fcaf1fccc021221137046e3f59ca7ba1",
+    "semantic_hash": ""
+  },
+  "nixos/packages/suzuha/suzuha-terminal-tests.rs": {
+    "mtime": 1796028670.0249896,
+    "seen": 1796029159.9716406,
+    "ast_hash": "6f779971a8840564438b4aefe4f31aa5",
+    "semantic_hash": ""
+  },
+  "home/system/screenshot-ocr/main.rs": {
+    "mtime": 1796071348.5510895,
+    "seen": 1796071385.453823,
+    "ast_hash": "4c54bef7dae7ab90a358d77fd9f1683e",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20261203_074928_f0e8f723_is_post_quantum_encripting_supported_for_my_setup.md": {
+    "mtime": 1796284168.3288972,
+    "seen": 1796284567.7413514,
+    "ast_hash": "980f7b367e3285b2cb8a797b67934417",
+    "semantic_hash": ""
+  },
+  "home/gui/zen-browser/enhancer-autoconfig.js": {
+    "mtime": 1796285716.3109424,
+    "seen": 1796285769.9787009,
+    "ast_hash": "a4ee625e5ecbc94cb9c1f8a6a1739737",
+    "semantic_hash": ""
+  },
+  "home/gui/zen-browser/enhancer-autoconfig.test.js": {
+    "mtime": 1796285716.3609424,
+    "seen": 1796285769.9787054,
+    "ast_hash": "e9461fe166ca2c00a0d0994ccd3d62e2",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20261203_081558_7d17be55_can_you_do_the_migrations__or_is_there_needed_my_i.md": {
+    "mtime": 1796285758.66272,
+    "seen": 1796285769.9789114,
+    "ast_hash": "d96d826747eb58e6105b73e50110f837",
+    "semantic_hash": ""
+  },
+  "home/gui/zen-browser/foxyproxy-autoconfig.js": {
+    "mtime": 1796293209.2789004,
+    "seen": 1796293215.1091022,
+    "ast_hash": "7394faa649a853e0c2c9ba1ba1da7814",
+    "semantic_hash": ""
+  },
+  "home/gui/zen-browser/foxyproxy-autoconfig.test.js": {
+    "mtime": 1796293209.0419004,
+    "seen": 1796293215.109104,
+    "ast_hash": "254e584081b0be2c8c99bcdbaa8836b6",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20261203_083945_52123898_i_have_rebooted_check_if_everyting_works_and_is_co.md": {
+    "mtime": 1796287185.9136367,
+    "seen": 1796290968.551313,
+    "ast_hash": "28d88aa420f720b4da0717abe6db7804",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20261203_084452_2c0179e8_then_fix_it.md": {
+    "mtime": 1796287492.006423,
+    "seen": 1796290968.551316,
+    "ast_hash": "285c7711a51b11e6da17af76029d5c39",
+    "semantic_hash": ""
+  },
+  "nixos/packages/taglib/wav-test.cpp": {
+    "mtime": 1796384718.0119762,
+    "seen": 1796384850.1813745,
+    "ast_hash": "6838858dbda9ab499df07336140a75fa",
+    "semantic_hash": ""
+  },
+  "nixos/vulnix-whitelist-test.py": {
+    "mtime": 1796384515.7359827,
+    "seen": 1796384850.1813934,
+    "ast_hash": "82985229c090d65f65d775bd90e44e22",
+    "semantic_hash": ""
+  },
+  "nixos/packages/suzuha/suzuha-typeset-tests.rs": {
+    "mtime": 1796751323.9337037,
+    "seen": 1796751421.4670136,
+    "ast_hash": "5491fb1eb5e2074f4101c74b3c7281ee",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/local-client-test.go": {
+    "mtime": 1796760017.8473973,
+    "seen": 1796760360.8885024,
+    "ast_hash": "e593841af15fc2726ca2cc743c3ed716",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/local-client.go": {
+    "mtime": 1796760017.7823985,
+    "seen": 1796760360.8885086,
+    "ast_hash": "cd74f6a10bcaacf29984e8e139b25113",
+    "semantic_hash": ""
+  },
+  "home/gui/jasette/update-test.py": {
+    "mtime": 1797857959.9410014,
+    "seen": 1797858121.7929075,
+    "ast_hash": "00d83da5d03e4a5679047fb744cc9aef",
+    "semantic_hash": ""
+  },
+  "home/gui/jasette/update.py": {
+    "mtime": 1797857640.6357555,
+    "seen": 1797857956.9559011,
+    "ast_hash": "57b9aac2902e55466d326376dcd39666",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/source.json": {
+    "mtime": 1797857662.7227967,
+    "seen": 1797857956.9560752,
+    "ast_hash": "c35ec38c4dcb73d1e69a83ae63dba25f",
+    "semantic_hash": ""
+  },
+  "docs/JASETTE.md": {
+    "mtime": 1798222872.1622088,
+    "seen": 1798223035.7181616,
+    "ast_hash": "a6d6385b97dc85d3ac396a28d00e417d",
+    "semantic_hash": ""
+  },
+  "home/gui/jasette/login-test.py": {
+    "mtime": 1796809117.5845418,
+    "seen": 1796809219.5914447,
+    "ast_hash": "87b98a14806be1ed98f050317ddef1c8",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/wallpaper.rs": {
+    "mtime": 1796810987.5865579,
+    "seen": 1796811037.0332305,
+    "ast_hash": "ff73e8658e1c90d6e6d8c3b5e1d22ac9",
+    "semantic_hash": ""
+  },
+  "home/gui/zen-browser/reel-popup.js": {
+    "mtime": 1796899315.0653942,
+    "seen": 1796899342.742817,
+    "ast_hash": "0d46bef5bbf9f72dd5d2b67fc4576c7e",
+    "semantic_hash": ""
+  },
+  "home/gui/zen-browser/reel-popup.test.js": {
+    "mtime": 1796899300.341369,
+    "seen": 1796899342.7428188,
+    "ast_hash": "8e5188454bb8eb73ce0c2408073f8294",
+    "semantic_hash": ""
+  },
+  "home/gui/zen-browser/reel-launch.test.py": {
+    "mtime": 1796827812.7008393,
+    "seen": 1796827904.6279478,
+    "ast_hash": "3299c797b21a6beed993c63ec9201f69",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/media.rs": {
+    "mtime": 1796828838.6427963,
+    "seen": 1796828969.5673587,
+    "ast_hash": "442a90f32fa9c563b32f4f4707deb4b9",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/desktop-notifications-test.go": {
+    "mtime": 1796833219.9854815,
+    "seen": 1796833310.972159,
+    "ast_hash": "71d6afb9e6d3b815dbf2df09db55584c",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/desktop-notifications.go": {
+    "mtime": 1796833219.9524822,
+    "seen": 1796833310.9721627,
+    "ast_hash": "f14e603cfbdbcc9d20abeaaf9c5eab16",
+    "semantic_hash": ""
+  },
+  "home/gui/jasette/notifications-test.py": {
+    "mtime": 1796845854.2164009,
+    "seen": 1796846193.9006567,
+    "ast_hash": "c4034f951a541ded0c551390a492b0c1",
+    "semantic_hash": ""
+  },
+  "nixos/packages/suzuha/suzuha-lock-tests.rs": {
+    "mtime": 1796916034.1188092,
+    "seen": 1796916113.1466608,
+    "ast_hash": "59822c355056f7e6f8842aab7e4c6465",
+    "semantic_hash": ""
+  },
+  "nixos/dell-touchpad-firmware-test.py": {
+    "mtime": 1797000595.8159719,
+    "seen": 1797000662.0920386,
+    "ast_hash": "24ccc5ebb2da217f3725772ec281a218",
+    "semantic_hash": ""
+  },
+  "nixos/dell-touchpad-firmware.sh": {
+    "mtime": 1797000595.768972,
+    "seen": 1797000662.0920413,
+    "ast_hash": "d795d3738c6e28fd3fea16cdd534a93c",
+    "semantic_hash": ""
+  },
+  "home/gui/zen-browser/wallpaper.css": {
+    "mtime": 1796847031.5542145,
+    "seen": 1797595797.0293548,
+    "ast_hash": "873c1c944455a2a70c75ac50e0958a2b",
+    "semantic_hash": ""
+  },
+  "nixos/packages/polkit-gnome/permission-dialog.css": {
+    "mtime": 1796847733.0206037,
+    "seen": 1797595797.0294683,
+    "ast_hash": "6a505d72868779fa719e70733c6dacdb",
+    "semantic_hash": ""
+  },
+  "docs/secure-boot.md": {
+    "mtime": 1797619302.637996,
+    "seen": 1797857956.956294,
+    "ast_hash": "8c6740d2995c9c532bc9a2c47e4d8f43",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/editing-common-test.go": {
+    "mtime": 1797857781.6644225,
+    "seen": 1797857956.9560418,
+    "ast_hash": "0ecc807a5d85c81e1dc1f82ed95b726c",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/editing-common.go": {
+    "mtime": 1797857518.6840436,
+    "seen": 1797857956.9560454,
+    "ast_hash": "bc89f370045f7021d97e02852776cd5d",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/editing.rs": {
+    "mtime": 1797857640.504915,
+    "seen": 1797857956.9560487,
+    "ast_hash": "1c45d29a334fbee196160dc5c7554c20",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/editing/discord.go": {
+    "mtime": 1797858301.2491953,
+    "seen": 1797858533.8973434,
+    "ast_hash": "549259087cfc70699470abae7974250d",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/editing/ig.go": {
+    "mtime": 1798013300.7657168,
+    "seen": 1798013779.2661488,
+    "ast_hash": "8d7e142c1641d651e972190e84bc9cb6",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/editing/meta.go": {
+    "mtime": 1797858558.330588,
+    "seen": 1797858890.5382314,
+    "ast_hash": "329dabc5d4568a9fee1167e50b6ed29d",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/editing/signal.go": {
+    "mtime": 1797857781.6644225,
+    "seen": 1797857956.9560587,
+    "ast_hash": "e409bdfd56c9b6f15c795968ba6a2c97",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/editing/telegram.go": {
+    "mtime": 1797857781.6644225,
+    "seen": 1797857956.956061,
+    "ast_hash": "57bc38ea112e8eeda8ef47f07854049e",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/editing/wa.go": {
+    "mtime": 1797858011.3988798,
+    "seen": 1797858121.7931647,
+    "ast_hash": "4fc6c3478d10f8ea9f0c2297e9049c36",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/editing/discord-test.go": {
+    "mtime": 1797858301.2501953,
+    "seen": 1797858533.8973358,
+    "ast_hash": "d2037c1f97390b65fad1382fdbde249b",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/downloads-ui.rs": {
+    "mtime": 1797917170.2268534,
+    "seen": 1797917220.8709443,
+    "ast_hash": "25250da5469a9368535f04575df5f9a3",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/downloads.rs": {
+    "mtime": 1797917170.2238533,
+    "seen": 1797917220.8709466,
+    "ast_hash": "41c9436bdec4a55c7b485d72e6035380",
+    "semantic_hash": ""
+  },
+  "nixos/packages/suzuha/amane-notification-code.rs": {
+    "mtime": 1797918087.6558247,
+    "seen": 1797918113.7936645,
+    "ast_hash": "f896460ed7f9ffc458808b48567d750c",
+    "semantic_hash": ""
+  },
+  "docs/SHELL.md": {
+    "mtime": 1797940450.0401251,
+    "seen": 1797940525.7642066,
+    "ast_hash": "4c1681cce54649dc1a50c612a773a282",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20261222_055559_3edaea5a_when_i_open__p_in_zen_the_text_of_chatgpt_temporar.md": {
+    "mtime": 1797918959.7093146,
+    "seen": 1797922620.259288,
+    "ast_hash": "c3c4fee016ac989d5dbd3ec55647894d",
+    "semantic_hash": ""
+  },
+  "home/tui/shell/herdr-start-test.py": {
+    "mtime": 1797940516.8431232,
+    "seen": 1797940525.76404,
+    "ast_hash": "5209d76802c5eadfdcd84160bc531d5f",
+    "semantic_hash": ""
+  },
+  "home/tui/shell/herdr-start.py": {
+    "mtime": 1797940449.9941251,
+    "seen": 1797940525.764043,
+    "ast_hash": "ba0967b8fd432a81bd37b32b425b693a",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/bridge-errors.rs": {
+    "mtime": 1798013461.9377117,
+    "seen": 1798013779.2660823,
+    "ast_hash": "a4248908c311134453477c3bbcf5a249",
+    "semantic_hash": ""
+  },
+  "nixos/packages/jasette/editing/ig-test.go": {
+    "mtime": 1798222872.063211,
+    "seen": 1798223035.7179484,
+    "ast_hash": "aa9c2d80683b3046c9af2c10606fd98a",
     "semantic_hash": ""
   }
 }

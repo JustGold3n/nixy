@@ -5,6 +5,11 @@
   lib,
   ...
 }: {
+  imports = [
+    ./security-packages.nix
+    ./vulnix.nix
+  ];
+
   boot.loader.systemd-boot.editor = false;
   boot.initrd.systemd = {
     enable = true;

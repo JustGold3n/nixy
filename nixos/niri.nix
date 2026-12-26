@@ -1,8 +1,12 @@
 {
   pkgs,
+  pkgs-unstable,
+  inputs,
   lib,
   ...
-}: {
+}: let
+  strata = pkgs-unstable.callPackage ./packages/strata {inherit inputs;};
+in {
   programs.niri = {
     enable = true;
     useNautilus = false;
@@ -32,11 +36,11 @@
     };
   };
   services.upower.enable = true;
+  # Answer browser "Show in folder" requests even before Strata is opened.
+  services.dbus.packages = [strata.fileManagerService];
   xdg.portal = {
-    extraPortals = [
-      (pkgs.callPackage ./packages/termfilechooser {})
-    ];
-    config.niri."org.freedesktop.impl.portal.FileChooser" = lib.mkForce ["termfilechooser"];
+    extraPortals = [strata.fileChooserPortal];
+    config.niri."org.freedesktop.impl.portal.FileChooser" = lib.mkForce ["strata" "gtk"];
   };
 
   fonts.packages = with pkgs; [

@@ -33,6 +33,7 @@
     ${pkgs.crudini}/bin/crudini --set ${lib.escapeShellArg keepassConfig} GUI MinimizeOnClose true
     ${pkgs.crudini}/bin/crudini --set ${lib.escapeShellArg keepassConfig} Browser Enabled true
     ${pkgs.crudini}/bin/crudini --set ${lib.escapeShellArg keepassConfig} Browser UpdateBinaryPath false
+    ${pkgs.crudini}/bin/crudini --set ${lib.escapeShellArg keepassConfig} Security QuickUnlock true
     ${pkgs.crudini}/bin/crudini --set ${lib.escapeShellArg keepassConfig} Security LockDatabaseScreenLock true
     ${pkgs.crudini}/bin/crudini --set ${lib.escapeShellArg keepassConfig} Security LockDatabaseIdle true
     ${pkgs.crudini}/bin/crudini --set ${lib.escapeShellArg keepassConfig} Security LockDatabaseIdleSeconds 300

@@ -1,0 +1,118 @@
+--- a/src/client/mod.rs
++++ b/src/client/mod.rs
+@@ -661,7 +661,15 @@
+     }
+     let mut next_surface_serial = 1_u64;
+     let mut pending_activation: Option<endpoint::PendingEndpointActivation> = None;
++    // A new client can select its workspace after the first Local snapshot.
++    state.deferred_local_activation = std::env::var("HERDR_START_WORKSPACE")
++        .ok()
++        .filter(|workspace_id| state.shell.is_some() && !workspace_id.is_empty())
++        .map(|workspace_id| endpoint::EndpointActivationIntent {
++            endpoint_id: endpoint::ClientEndpointId::Local,
++            target: Some(shell::ClientEndpointFocusTarget::Workspace(workspace_id)),
++        });
+     let mut scheduled_activation = None;
+     let mut pending_catalog: Option<Result<Vec<endpoint::SavedSshEndpoint>, String>> = None;
+     if state.shell.is_some() && !is_remote_client && state.attach_escape.is_none() {
+         catalog_reload::watch_profiles(event_tx.clone(), should_quit.clone());
+--- a/src/client/shell/state.rs
++++ b/src/client/shell/state.rs
+@@ -917,6 +917,8 @@
+     /// The focused pane asks for every key as an escape code, so Herdr pushed
+     /// report-all to the host; plain text input then reaches it as text.
+     pub(super) host_reports_all_keys: bool,
++    pub(super) modifier_prefix_enabled: bool,
++    pub(super) modifier_prefix_pending: bool,
+     pub(super) replaying_url_click: bool,
+     pub(super) selection: Option<crate::selection::Selection<String>>,
+     pub(super) last_pane_click: Option<ClientPaneClick>,
+@@ -1085,6 +1087,8 @@
+             host_reports_key_releases: false,
+             host_erase_is_ctrl_h: false,
+             host_reports_all_keys: false,
++            modifier_prefix_enabled: std::env::var_os("HERDR_FOOT_PREFIX").is_some(),
++            modifier_prefix_pending: false,
+             replaying_url_click: false,
+             selection: None,
+             last_pane_click: None,
+--- a/src/client/shell/input.rs
++++ b/src/client/shell/input.rs
+@@ -92,10 +92,11 @@
+ 
+ impl ClientShellState {
+     pub(crate) fn host_keyboard_report_all_requested(&self) -> bool {
+-        matches!(
+-            self.mode,
+-            ClientShellMode::Prefix | ClientShellMode::Navigate
+-        )
++        self.modifier_prefix_enabled
++            || matches!(
++                self.mode,
++                ClientShellMode::Prefix | ClientShellMode::Navigate
++            )
+     }
+ 
+     pub(crate) fn set_host_reports_key_releases(&mut self, reports: bool) {
+@@ -375,12 +376,53 @@
+         outcome
+     }
+ 
++    // Arm on the second modifier and activate on release. A non-modifier
++    // press cancels the tap, leaving Ctrl+Alt+key shortcuts available.
++    fn handle_modifier_prefix(&mut self, key: &crate::input::TerminalKey) -> bool {
++        use crossterm::event::ModifierKeyCode::*;
++
++        if !self.modifier_prefix_enabled {
++            return false;
++        }
++        let modifier = match key.code {
++            KeyCode::Modifier(LeftControl | RightControl) => KeyModifiers::CONTROL,
++            KeyCode::Modifier(LeftAlt | RightAlt) => KeyModifiers::ALT,
++            _ => KeyModifiers::empty(),
++        };
++        match key.kind {
++            KeyEventKind::Press => {
++                self.modifier_prefix_pending = !modifier.is_empty()
++                    && (key.modifiers | modifier) == (KeyModifiers::CONTROL | KeyModifiers::ALT);
++            }
++            KeyEventKind::Release if !modifier.is_empty() => {
++                if std::mem::take(&mut self.modifier_prefix_pending)
++                    && self.overlay.is_none()
++                    && !self.popup_pending
++                    && self.popup_input_target().is_none()
++                {
++                    self.mode = match self.mode {
++                        ClientShellMode::Terminal | ClientShellMode::Copy => ClientShellMode::Prefix,
++                        ClientShellMode::Prefix => self.copy_or_terminal_mode(),
++                        _ => return false,
++                    };
++                    return true;
++                }
++            }
++            _ => {}
++        }
++        false
++    }
++
+     pub(super) fn handle_key(
+         &mut self,
+         key: crate::input::TerminalKey,
+         outcome: &mut ClientShellInput,
+     ) {
+         outcome.repaint |= self.clear_link_hover();
++        if self.handle_modifier_prefix(&key) {
++            outcome.repaint = true;
++            return;
++        }
+         if self.copy_operation_in_flight {
+             self.copy_input_queue.push_back(key);
+             return;
+@@ -446,6 +488,7 @@
+     }
+ 
+     fn release_input_leases(&mut self, outcome: &mut ClientShellInput) {
++        self.modifier_prefix_pending = false;
+         for lease in self.input_leases.remove_source(LOCAL_INPUT_SOURCE) {
+             // A press that arrived as plain text (IME commits, and printable keys
+             // the host sends as text) reached the pane as text, not as a key

@@ -1,0 +1,221 @@
+--- /dev/null
++++ b/assets/icones/delivered.svg
+@@ -0,0 +1,6 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="20" height="14" viewBox="0 0 20 14" fill="none"
++  stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
++  <path d="M8.99 3.19a5 5 0 1 0 0 7.62"/>
++  <circle cx="14.25" cy="7" r="5"/>
++  <path d="m3.3 7.15 1.15 1.15 2.45-2.5m5.05 1.2 1.5 1.55 3.1-3.1"/>
++</svg>
+--- /dev/null
++++ b/assets/icones/read.svg
+@@ -0,0 +1,12 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="20" height="14" viewBox="0 0 20 14">
++  <!-- GPUI colors the alpha mask, so the checks are cut out of the filled circles. -->
++  <mask id="checks">
++    <path d="M0 0h20v14H0z" fill="white"/>
++    <path d="m3.3 7.15 1.15 1.15 2.45-2.5m5.05 1.2 1.5 1.55 3.1-3.1" fill="none"
++      stroke="black" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
++  </mask>
++  <g fill="currentColor" mask="url(#checks)">
++    <path d="M9.22 2.51a5.675 5.675 0 1 0 0 8.98 6.75 6.75 0 0 1 0-8.98z"/>
++    <circle cx="14.25" cy="7" r="5.675"/>
++  </g>
++</svg>
+--- /dev/null
++++ b/assets/icones/sending.svg
+@@ -0,0 +1,4 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14">
++  <circle cx="7" cy="7" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5"
++    stroke-linecap="round" stroke-dasharray="0.01 3.2887"/>
++</svg>
+--- /dev/null
++++ b/assets/icones/sent.svg
+@@ -0,0 +1,5 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="none"
++  stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
++  <circle cx="7" cy="7" r="5.25"/>
++  <path d="m4.7 7 1.5 1.55 3.1-3.1"/>
++</svg>
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -402,6 +402,10 @@
+     // (stacked_on_3.svg: the same with a third one, kept aside), and alone.
+     ("icons/jasette-stacked_on.svg", include_bytes!("../assets/icones/stacked_on.svg")),
+     ("icons/jasette-stacked_off.svg", include_bytes!("../assets/icones/stacked_off.svg")),
++    ("icons/jasette-sending.svg", include_bytes!("../assets/icones/sending.svg")),
++    ("icons/jasette-sent.svg", include_bytes!("../assets/icones/sent.svg")),
++    ("icons/jasette-delivered.svg", include_bytes!("../assets/icones/delivered.svg")),
++    ("icons/jasette-read.svg", include_bytes!("../assets/icones/read.svg")),
+ ];
+ 
+ impl gpui::AssetSource for Ressources {
+@@ -6009,22 +6013,12 @@
+             "typing" => self.ecrit_recu(&v),
+             "sent" => {
+                 let tmp = v.get("tmp_id").and_then(Value::as_str).unwrap_or_default();
+-                if !v.get("ok").and_then(Value::as_bool).unwrap_or(false) {
++                if !tmp.is_empty() {
++                    let ok = v.get("ok").and_then(Value::as_bool).unwrap_or(false);
++                    // The service can acknowledge the send before echoing the full message.
+                     for liste in self.messages.values_mut() {
+-                        if let Some(m) = liste.iter_mut().find(|m| m.tmp_id == tmp) {
+-                            m.status = "ÉCHEC".into();
+-                        }
+-                    }
+-                } else if !tmp.is_empty() {
+-                    // Snapchat: Snap gives our own message back (the echo that
+-                    // replaces the local bubble) only with its next sync,
+-                    // sometimes not before the next message: « Envoi… » stayed.
+-                    for (conv, liste) in self.messages.iter_mut() {
+-                        if service_de(conv) != Service::Snapchat {
+-                            continue;
+-                        }
+                         if let Some(m) = liste.iter_mut().find(|m| m.tmp_id == tmp && m.id == tmp) {
+-                            m.status = "OUTGOING_COMPLETE".into();
++                            m.status = if ok { "OUTGOING_COMPLETE" } else { "ÉCHEC" }.into();
+                         }
+                     }
+                 }
+@@ -9235,7 +9229,7 @@
+             // The time and checkmarks are always under the bubble, never in it
+             // (like Android): the bubble is sized on its text alone.
+             let seul = notes::emoji_seul(&m.text);
+-            // Without bubbles: the time is in the header; my checkmarks follow the end of a run.
++            // Without bubbles: the time is in the header and the status follows the text.
+             if ligne_retro && !flou && !m.text.is_empty() && !seul {
+                 let plage = (trouves.contains(m.id.as_str()) || courant == Some(m.id.as_str()))
+                     .then(|| {
+@@ -9258,7 +9252,7 @@
+                         d.child(div().text_size(px(11.)).text_color(th().danger).child(t("Échec")))
+                     })
+                     .when(m.edited, |d| d.child(div().text_size(px(11.)).text_color(th().texte_pale).child(ouverts::tr("(modifié)", "(edited)"))))
+-                    .when_some(coches.filter(|_| dernier || self.details_heures || echec), |d, k| {
++                    .when_some(coches, |d, k| {
+                         d.child(div().pb(px(2.)).child(self.coches(m, k, th().texte_pale, cx)))
+                     });
+                 ligne = ligne.child(self.bulle_reactive(m, texte.into_any_element(), flou, cx));
+@@ -9353,21 +9347,22 @@
+                 }
+             }
+             if ligne_retro && !flou {
+-                // A lone attachment: its checkmarks below, nothing else (the time is in the header).
+-                if m.from_me && (dernier || echec) {
+-                    ligne = ligne.when_some(coches, |d, k| d.child(self.coches(m, k, th().texte_pale, cx)));
+-                }
+-            } else if self.details_heures || dernier || echec || (m.from_me && m.text.is_empty()) {
+-                let mut pied =
+-                    if self.details_heures { format!("{} · {}", jour(m.time), heure(m.time, false)) } else { heure(m.time, false) };
+-                // Checkmarks replace the written status; only failure stays spelled out.
+-                if m.from_me && echec {
+-                    pied = format!("{pied} · {}", t("Échec"));
+-                }
+-                // The kind (SMS, RCS, MMS); « e2ee » (encrypted Messenger) is internal.
+-                if !m.kind.is_empty() && !m.kind.eq_ignore_ascii_case("e2ee") {
+-                    pied = format!("{pied} · {}", m.kind.to_uppercase());
+-                }
++                // A lone attachment or emoji shows its status underneath.
++                ligne = ligne.when_some(coches, |d, k| d.child(self.coches(m, k, th().texte_pale, cx)));
++            } else {
++                let afficher_heure = self.details_heures || dernier || echec || (m.from_me && m.text.is_empty());
++                let pied = afficher_heure.then(|| {
++                    let mut pied =
++                        if self.details_heures { format!("{} · {}", jour(m.time), heure(m.time, false)) } else { heure(m.time, false) };
++                    if m.from_me && echec {
++                        pied = format!("{pied} · {}", t("Échec"));
++                    }
++                    // The kind (SMS, RCS, MMS); « e2ee » (encrypted Messenger) is internal.
++                    if !m.kind.is_empty() && !m.kind.eq_ignore_ascii_case("e2ee") {
++                        pied = format!("{pied} · {}", m.kind.to_uppercase());
++                    }
++                    pied
++                });
+                 let couleur = if flou {
+                     invisible
+                 } else if echec {
+@@ -9375,8 +9370,8 @@
+                 } else {
+                     th().texte_pale
+                 };
+-                ligne = ligne.child(
+-                    div()
++                ligne = ligne.when(afficher_heure || coches.is_some(), |d| {
++                    d.child(div()
+                         .mx(px(6.))
+                         .mb(px(6.))
+                         .flex()
+@@ -9385,10 +9380,9 @@
+                         .gap(px(3.))
+                         .text_size(px(11.))
+                         .text_color(couleur)
+-                        .child(pied)
+-                        // The checkmarks follow the time, under the bubble (like Android).
+-                        .when_some(coches, |d, k| d.child(self.coches(m, k, couleur, cx))),
+-                );
++                        .when_some(pied, |d, texte| d.child(texte))
++                        .when_some(coches, |d, k| d.child(self.coches(m, k, couleur, cx))))
++                });
+             }
+             col = col.child(ligne);
+             ordre.push(Some(m.id.clone()));
+@@ -9415,35 +9409,36 @@
+         Some(col)
+     }
+ 
+-    /// The ticks of one of my messages (⏱, ✓, ✓✓, ✓✓ read, ⚠ failed).
++    /// The delivery status of an outgoing message.
+     fn coches(&self, m: &Msg, k: Coche, couleur: Hsla, cx: &mut Context<Self>) -> AnyElement {
+-        let (nom, teinte) = match k {
+-            Coche::Envoi => ("clock", couleur),
+-            Coche::Envoye => ("check", couleur),
+-            Coche::Distribue => ("check-check", couleur),
+-            // Read: the accent color (the checkmarks are under the bubble, like Android).
+-            Coche::Lu => ("check-check", if th().ega { c(EGA_CYAN_VIF) } else { th().accent }),
+-            Coche::Echec => ("triangle-alert", if th().ega { c(EGA_ROUGE_VIF) } else { th().danger }),
++        let (nom, largeur, teinte) = match k {
++            Coche::Envoi => ("jasette-sending", 14., couleur),
++            Coche::Envoye => ("jasette-sent", 14., couleur),
++            Coche::Distribue => ("jasette-delivered", 20., couleur),
++            Coche::Lu => ("jasette-read", 20., if th().ega { c(EGA_CYAN_VIF) } else { th().accent }),
++            Coche::Echec => ("triangle-alert", 14., if th().ega { c(EGA_ROUGE_VIF) } else { th().danger }),
+         };
+-        let mut boite = div().id(SharedString::from(format!("coche-{}", m.id))).flex_none().child(icone(nom, 14., teinte));
+-        // Who has read it (groups), if the bridge says so.
+-        if k == Coche::Lu && !m.read_by.is_empty() {
+-            let qui = format!("{} {}", t("Lu par"), m.read_by.join(", "));
+-            boite = boite.tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(qui.clone()).build(w, cx));
+-        }
+-        // A send from here failed: a click resends it.
+-        if k == Coche::Echec && m.id == m.tmp_id && !m.text.is_empty() {
+-            let id = m.id.clone();
+-            boite = boite
+-                .cursor_pointer()
+-                .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new(t("Réessayer")).build(w, cx))
+-                .on_click(cx.listener(move |this, _, _, cx| {
++        let reessai = k == Coche::Echec && m.id == m.tmp_id && !m.text.is_empty();
++        let aide = if reessai {
++            t("Réessayer").to_string()
++        } else if k == Coche::Lu && !m.read_by.is_empty() {
++            format!("{} {}", t("Lu par"), m.read_by.join(", "))
++        } else {
++            t(statut(&m.status)).to_string()
++        };
++        div().id(SharedString::from(format!("coche-{}", m.id)))
++            .flex_none()
++            .child(icone(nom, 14., teinte).w(px(largeur)))
++            .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(aide.clone()).build(w, cx))
++            .when(reessai, |d| {
++                let id = m.id.clone();
++                d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                     cx.stop_propagation();
+                     this.reessayer(&id);
+                     cx.notify();
+-                }));
+-        }
+-        boite.into_any_element()
++                }))
++            })
++            .into_any_element()
+     }
+ 
+     /// A bubble you can react to: long press, right click or the 🙂 button

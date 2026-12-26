@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-This repository is a Nix flake for NixOS and Home Manager. `flake.nix` declares inputs, development shells, packages, and the `nixtop`, `h-work`, and `jack` host outputs. Keep reusable system modules in `nixos/`, user-level modules in `home/` (`gui/`, `tui/`, `system/`, and `nvf/`), host-specific configuration in `hosts/<hostname>/`, themes in `themes/`, and self-hosted service modules in `server-modules/`. Documentation belongs in `docs/`; README images and maintenance scripts live under `.github/`. Only important host is `nixtop/` ignore the rest of them.
+This repository is a Nix flake for NixOS and Home Manager. `flake.nix` declares inputs, development shells, packages, and the `nixtop`, `h-work`, and `jack` host outputs. Keep reusable system modules in `nixos/`, user-level modules in `home/` (`gui/`, `tui/`, `system/`, and `nvf/`), host-specific configuration in `hosts/<hostname>/`, themes in `themes/`, and self-hosted service modules in `server-modules/`. Documentation belongs in `docs/`; README images and maintenance scripts live under `.github/`. Treat nixtop as the primary and default target for all configuration changes, evaluations, and builds. Do not modify h-work or jack unless explicitly requested. Preserve their existing flake outputs.
 
 ## Build, Test, and Development Commands
 
@@ -10,7 +10,6 @@ This repository is a Nix flake for NixOS and Home Manager. `flake.nix` declares 
 - `nix fmt` formats Nix files with Alejandra, the formatter declared by the flake.
 - `nix flake check` evaluates flake outputs and catches module or dependency errors.
 - `nixy test` builds and activates a host configuration temporarily; replace `nixtop` with the relevant flake output.
-- `nixy rebuild` persists a validated configuration.
 - `nix flake update` refreshes inputs and `flake.lock`; review lock-file changes before committing.
 
 Run commands from the repository root. Newly created Nix files must be Git-tracked for flake evaluation (`git add <path>`).
@@ -38,6 +37,7 @@ This project has a knowledge graph at graphify-out/ with god nodes, community st
 When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
 
 Rules:
+
 - For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
 - Dirty graphify-out/ files are expected after hooks or incremental updates; dirty graph files are not a reason to skip graphify. Only skip graphify if the task is about stale or incorrect graph output, or the user explicitly says not to use it.
 - If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.

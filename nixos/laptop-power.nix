@@ -9,11 +9,12 @@
   services.power-profiles-daemon.enable = true;
   services.thermald.enable = true;
 
-  systemd.services =
+  systemd.services = lib.mkMerge [
     {
       laptop-power-profile = {
         description = "Start the laptop with the balanced power profile";
-        wantedBy = ["multi-user.target"];
+        # The daemon starts after multi-user.target, so this helper must too.
+        wantedBy = ["graphical.target"];
         after = ["power-profiles-daemon.service"];
         requires = ["power-profiles-daemon.service"];
         serviceConfig = {
@@ -22,8 +23,10 @@
           ExecStart = "${pkgs.systemd}/bin/busctl set-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles ActiveProfile s balanced";
         };
       };
+      # Both timers run weekly; reclaim dead paths before deduplicating survivors.
+      nix-optimise.after = ["nix-gc.service"];
     }
-    // lib.genAttrs ["nix-gc" "nix-optimise" "fstrim"] (_: {
+    (lib.genAttrs ["nix-gc" "nix-optimise" "fstrim"] (_: {
       unitConfig.ConditionACPower = true;
       serviceConfig = {
         Nice = 19;
@@ -31,7 +34,8 @@
         CPUWeight = 10;
         IOWeight = 10;
       };
-    });
+    }))
+  ];
 
   # Deduplication belongs in scheduled maintenance, not every store write.
   nix.settings.auto-optimise-store = lib.mkForce false;

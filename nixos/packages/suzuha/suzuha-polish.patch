@@ -1,0 +1,204 @@
+--- a/src/widgets/text_input.rs
++++ b/src/widgets/text_input.rs
+@@ -22,6 +22,7 @@
+     id: &'static str,
+ 
+     placeholder: String,
++    placeholder_color: Option<Color>,
+     size: f32,
+     color: Color,
+     width: Size,
+@@ -46,6 +47,7 @@
+         Self {
+             id,
+             placeholder: String::new(),
++            placeholder_color: None,
+             size: 16.0,
+             color: Color::BLACK,
+             width: Size::Parent,
+@@ -78,6 +80,11 @@
+     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+         self.placeholder = placeholder.into();
+ 
++        self
++    }
++
++    pub fn placeholder_color(mut self, color: Color) -> Self {
++        self.placeholder_color = Some(color);
+         self
+     }
+ 
+@@ -158,7 +165,7 @@
+         let faded = Color::rgba(self.color.r, self.color.g, self.color.b, self.color.a / 2);
+ 
+         let label = if text.is_empty() {
+-            self.label(self.placeholder.as_str(), faded)
++            self.label(self.placeholder.as_str(), self.placeholder_color.unwrap_or(faded))
+         } else {
+             self.label(self.shown(&text), self.color)
+         };
+--- a/cli/template/example/suzuha/overlay/launcher.rs
++++ b/cli/template/example/suzuha/overlay/launcher.rs
+@@ -60,7 +60,7 @@
+ 
+ const FIXED_HEIGHT: f32 = PADDING.top + GAP + FIELD_HEIGHT + PADDING.bottom;
+ 
+-const ICON_SIZE: f32 = 38.0;
++const ICON_SIZE: f32 = 32.0;
+ 
+ thread_local! {
+     // how many rows fit last frame, so the keys scroll by what is really shown
+@@ -161,6 +161,7 @@
+     height: f32,
+ ) -> Rectangle {
+     let inner_width = width - PADDING.left - PADDING.right;
++    let confirming = overlay.clipboard_mode && clipboard::confirming_clear();
+ 
+     let list_height = height - FIXED_HEIGHT;
+ 
+@@ -168,29 +169,37 @@
+         .width(inner_width)
+         .height(FIELD_HEIGHT)
+         .radius(INNER_RADIUS)
+-        .fill(crate::glass::card(&theme))
++        .fill(if confirming { amane::Color::TRANSPARENT } else { crate::glass::card(&theme) })
+         .padding(Padding {
+             top: 0.0,
+             right: 14.0,
+             bottom: 0.0,
+             left: 14.0,
+         })
+-        .align_child(Start, Center)
+-        .child(
++        .align_child(Start, Center);
++
++    let field = if confirming {
++        field.child(
++            Text::new("Delete all clipboard history? This cannot be undone.")
++                .size(14.0)
++                .font(fonts::BODY)
++                .color(theme.text)
++                .elide(),
++        )
++    } else {
++        field.child(
+             TextInput::new(INPUT)
+                 .size(15.0)
+                 .color(theme.text)
++                .placeholder_color(theme.secondary_text)
+                 .placeholder(if overlay.clipboard_mode {
+-                    if clipboard::confirming_clear() {
+-                        "Delete all clipboard history? This cannot be undone."
+-                    } else {
+-                        "Search history, or type “clear”…"
+-                    }
++                    "Search history, or type “clear”…"
+                 } else { "Search apps, calculate, or type > for commands…" })
+                 .focused()
+                 .on_change(query_changed)
+                 .on_submit(|_| launch_selected()),
+-        );
++        )
++    };
+ 
+     let list = list(overlay, theme, entries, inner_width, list_height);
+ 
+@@ -273,7 +282,7 @@
+     let show_icon = Settings::read().flag("launcher_icons") && !is_session;
+ 
+     let name_width = if show_icon {
+-        width - 62.0 - 12.0
++        width - ICON_SIZE - 12.0 * 3.0
+     } else {
+         width - 24.0
+     };
+@@ -282,7 +291,7 @@
+         Text::new(&entry.name)
+             .size(15.0)
+             .font(fonts::BODY)
+-            .color(theme.text)
++            .color(entry_color(entry, theme))
+             .elide(),
+     )];
+ 
+@@ -330,25 +339,31 @@
+         .child(Column::new(vec![content]))
+ }
+ 
+-// the app's own icon, a glyph for commands, or empty space to keep names lined up
++fn entry_color(entry: &Entry, theme: &Theme) -> amane::Color {
++    if matches!(entry.kind, Kind::ClipboardConfirm) { theme.danger } else { theme.text }
++}
++
++// App artwork keeps its colors; symbolic and fallback icons follow the text.
+ fn icon(entry: &Entry, theme: &Theme) -> Rectangle {
+     let slot = Rectangle::new()
+         .width(ICON_SIZE)
+         .height(ICON_SIZE)
+         .align_child(Center, Center);
+ 
+-    if let Some(glyph) = entry.glyph {
+-        return slot.child(Text::new(glyph).size(24.0).font(fonts::NERD).color(theme.text));
++    let glyph = entry.glyph.unwrap_or("\u{f08c6}");
++    let fallback = || Text::new(glyph).size(24.0).font(fonts::NERD).color(entry_color(entry, theme));
++    if entry.glyph.is_some() {
++        return slot.child(fallback());
+     }
+ 
+     let Kind::App(index) = entry.kind else {
+-        return slot;
++        return slot.child(fallback());
+     };
+ 
+     let apps = Apps::read();
+ 
+-    let Some(path) = apps.list()[index].icon_path() else {
+-        return slot;
++    let Some(path) = apps.list().get(index).and_then(|app| app.icon_path()) else {
++        return slot.child(fallback());
+     };
+ 
+     let readable = matches!(
+@@ -357,13 +372,20 @@
+     );
+ 
+     if !readable {
+-        return slot;
++        return slot.child(fallback());
+     }
+ 
+     // twice the size, so it stays sharp on a scaled screen
+     let pixels = (ICON_SIZE * 2.0) as u32;
+ 
+-    slot.fill(Image::contain(path).thumbnail(pixels, pixels))
++    let mut image = Image::contain(path).thumbnail(pixels, pixels);
++    if path.file_stem().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with("-symbolic")) {
++        image = image.tint(entry_color(entry, theme));
++    }
++    if !image.is_ready() {
++        return slot.child(fallback());
++    }
++    slot.fill(image)
+ }
+ 
+ pub fn ipc(arguments: &[String]) -> String {
+@@ -462,6 +484,11 @@
+             select(&mut overlay, previous, count);
+         }
+ 
++        Key::Enter if overlay.clipboard_mode && clipboard::confirming_clear() => {
++            drop(overlay);
++            launch_selected();
++        }
++
+         Key::Escape if overlay.clipboard_mode && clipboard::confirming_clear() => {
+             clipboard::cancel_clear();
+             reset_list(&mut overlay);
+@@ -586,6 +613,7 @@
+ 
+         Kind::ClipboardClear => {
+             if clipboard::request_clear() {
++                TextInput::unfocus();
+                 overlay.query.clear();
+                 TextInput::set_text(INPUT, "");
+                 reset_list(&mut overlay);

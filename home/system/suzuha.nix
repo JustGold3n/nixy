@@ -6,7 +6,17 @@
   pkgs-unstable,
   ...
 }: let
-  suzuha = pkgs-unstable.callPackage ../../nixos/packages/suzuha {inherit inputs;};
+  suzuha = pkgs-unstable.callPackage ../../nixos/packages/suzuha {
+    inherit inputs;
+    herdrSessions = (config.var.hostname or "") == "nixtop";
+    fastLock = (config.var.hostname or "") == "nixtop";
+    wallpaperAccent = (config.var.hostname or "") == "nixtop";
+    notificationCodes = (config.var.hostname or "") == "nixtop";
+    fontFamily =
+      if (config.var.hostname or "") == "nixtop"
+      then config.stylix.fonts.sansSerif.name
+      else null;
+  };
   # Suzuha currently uses this path directly, rather than XDG_STATE_HOME.
   stateHome = "${config.home.homeDirectory}/.local/state/amane";
   enableIntegrations = "${pkgs.callPackage ../../nixos/packages/nixy-tools {}}/bin/suzuha-enable-integrations";
@@ -16,7 +26,8 @@ in {
   home.file."Pictures/Wallpapers/nixy.png".source = config.stylix.image;
   home.activation.suzuhaThemeIntegrations = lib.hm.dag.entryBetween ["reloadSystemd"] ["writeBoundary"] ''
     run ${enableIntegrations} \
-      ${lib.escapeShellArg stateHome} ${lib.escapeShellArg config.xdg.configHome}
+      ${lib.escapeShellArg stateHome} ${lib.escapeShellArg config.xdg.configHome} \
+      ${lib.optionalString ((config.var.hostname or "") == "nixtop") "--herdr"}
   '';
 
   # Keep Stylix fonts, but let Suzuha own the generated application palettes.
@@ -46,9 +57,11 @@ in {
   xdg.configFile = {
     "amane/shaders".source = "${inputs.suzuha}/shaders";
     "amane/cava.conf".source = "${inputs.suzuha}/cava.conf";
-    "tmux/tmux.conf".text = ''
-      source-file -q ${lib.escapeShellArg "${stateHome}/tmux-colors.conf"}
-    '';
+    "tmux/tmux.conf" = lib.mkIf ((config.var.hostname or "") != "nixtop") {
+      text = ''
+        source-file -q ${lib.escapeShellArg "${stateHome}/tmux-colors.conf"}
+      '';
+    };
   };
 
   systemd.user.services.suzuha = {
@@ -61,6 +74,7 @@ in {
     };
     Service = {
       ExecStart = "${suzuha}/bin/suzuha";
+      Environment = lib.mkIf ((config.var.hostname or "") == "nixtop") "TERMINAL=${config.home.sessionVariables.TERMINAL}";
       # Applications launched by the shell must survive shell updates/restarts.
       KillMode = "process";
       Restart = "on-failure";

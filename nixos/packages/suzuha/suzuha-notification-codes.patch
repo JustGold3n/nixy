@@ -1,0 +1,167 @@
+--- a/src/services/notifications.rs
++++ b/src/services/notifications.rs
+@@ -1,4 +1,5 @@
+ mod image_hint;
++mod code;
+ mod notification;
+ mod server;
+ 
+@@ -63,6 +64,17 @@
+         Self::write().close(id, Reason::Dismissed);
+     }
+ 
++    // A shell-local action: never ask the sender to copy the entire message.
++    pub fn copy_code(id: u32) {
++        let code = Self::read().list.iter().find(|n| n.id == id)
++            .and_then(|n| n.code.clone());
++        if let Some(code) = code {
++            if code::copy(&code).is_err() {
++                eprintln!("Could not copy notification code");
++            }
++        }
++    }
++
+     pub fn clear() {
+         let mut notifications = Self::write();
+ 
+@@ -157,6 +169,7 @@
+ 
+     // a sender may replace its own earlier notification, which keeps its id and place
+     fn add(&mut self, mut notification: Notification, replaces_id: u32) -> u32 {
++        notification.code = code::extract(&notification.summary, &notification.body);
+         let replaced = self.list.iter_mut().find(|old| old.id == replaces_id);
+ 
+         if let Some(old) = replaced {
+--- a/src/services/notifications/notification.rs
++++ b/src/services/notifications/notification.rs
+@@ -12,6 +12,8 @@
+ 
+     pub(crate) body: String,
+ 
++    pub(crate) code: Option<String>,
++
+     pub(crate) icon: String,
+ 
+     pub(crate) image: String,
+@@ -71,6 +73,14 @@
+         &self.body
+     }
+ 
++    pub fn code(&self) -> Option<&str> {
++        self.code.as_deref()
++    }
++
++    pub fn has_actions(&self) -> bool {
++        self.code.is_some() || !self.actions.is_empty()
++    }
++
+     // an icon name like "firefox", a file path, or empty
+     pub fn icon(&self) -> &str {
+         &self.icon
+--- a/src/services/notifications/server.rs
++++ b/src/services/notifications/server.rs
+@@ -69,6 +69,7 @@
+         desktop_entry: String::from(hints.get("desktop-entry").text()),
+         summary: String::from(summary.text()),
+         body: String::from(body.text()),
++        code: None,
+         icon: String::from(icon.text()),
+         image: image_hint::read(hints),
+ 
+@@ -85,7 +86,18 @@
+ 
+     let replaces_id = replaces_id.number() as u32;
+ 
+-    let id = Notifications::write().add(notification, replaces_id);
++    let (id, code) = {
++        let mut notifications = Notifications::write();
++        let id = notifications.add(notification, replaces_id);
++        let code = notifications.list.iter().find(|n| n.id == id)
++            .and_then(|n| n.code.clone());
++        (id, code)
++    };
++    if let Some(code) = code {
++        if super::code::copy(&code).is_err() {
++            eprintln!("Could not copy notification code");
++        }
++    }
+ 
+     method.reply(&[Argument::from(id)]);
+ }
+--- a/src/services/notifications/tests.rs
++++ b/src/services/notifications/tests.rs
+@@ -9,6 +9,7 @@
+         desktop_entry: String::new(),
+         summary: String::new(),
+         body: String::new(),
++        code: None,
+         icon: String::new(),
+         image: String::new(),
+         urgency: Urgency::Normal,
+@@ -63,3 +64,21 @@
+     n.desktop_entry = "org.example.Chat".into();
+     assert!(n.can_activate());
+ }
++
++#[test]
++fn replacement_recomputes_code_and_keeps_other_actions() {
++    let mut notifications = Notifications::new();
++    let mut n = notification(false, false);
++    n.summary = "Authorization code".into();
++    n.body = "012345".into();
++    let id = notifications.add(n.clone(), 0);
++    assert_eq!(notifications.list[0].code(), Some("012345"));
++    assert_eq!(notifications.list[0].actions()[0].key(), "reply");
++    n.body = "987654".into();
++    assert_eq!(notifications.add(n.clone(), id), id);
++    assert_eq!(notifications.list[0].code(), Some("987654"));
++    n.summary = "Ordinary message".into();
++    n.body = "Order 123456".into();
++    notifications.add(n, id);
++    assert_eq!(notifications.list[0].code(), None);
++}
+--- a/cli/template/example/suzuha/overlay/utility/notifications.rs
++++ b/cli/template/example/suzuha/overlay/utility/notifications.rs
+@@ -240 +240 @@
+-    if !notification.actions().is_empty() {
++    if notification.has_actions() {
+@@ -270 +270 @@
+-            .height(if notification.actions().is_empty() { height } else { padding.top + centering + top_height })
++            .height(if notification.has_actions() { padding.top + centering + top_height } else { height })
+@@ -488 +488,9 @@
+-    for action in notification.actions() {
++    let mut actions: Vec<(Option<&str>, &str)> = notification.actions().iter()
++        .filter(|action| notification.code().is_none() || !is_copy_action(action.key(), action.label()))
++        .map(|action| (Some(action.key()), action.label()))
++        .collect();
++    if notification.code().is_some() {
++        actions.insert(0, (None, "Copy code"));
++    }
++
++    for (key, label) in actions {
+@@ -490 +498 @@
+-        let key = String::from(action.key());
++        let key = key.map(String::from);
+@@ -492 +500 @@
+-        let hover_name = format!("notification:{id}:{key}");
++        let hover_name = format!("notification:{id}:{}", key.as_deref().unwrap_or("copy-code"));
+@@ -496 +504 @@
+-        let label = Text::new(action.label())
++        let label = Text::new(label)
+@@ -511,2 +519,6 @@
+-                super::close(&mut Overlay::write());
+-                Notifications::invoke(id, &key);
++                if let Some(key) = &key {
++                    super::close(&mut Overlay::write());
++                    Notifications::invoke(id, key);
++                } else {
++                    Notifications::copy_code(id);
++                }
+@@ -531,0 +544,7 @@
++}
++
++fn is_copy_action(key: &str, label: &str) -> bool {
++    [key, label].iter().any(|text| {
++        matches!(text.trim().to_ascii_lowercase().replace(['_', '-'], " ").as_str(),
++            "copy" | "copy code" | "copy to clipboard" | "copy message" | "copy text")
++    })

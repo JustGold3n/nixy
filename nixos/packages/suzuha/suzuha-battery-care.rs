@@ -14,6 +14,152 @@ use crate::{
 
 const CONTROL: &str = "/run/current-system/sw/bin/battery-charge";
 const BATTERY: &str = "/sys/class/power_supply/BAT0";
+const PROFILES: &str = "org.freedesktop.UPower.PowerProfiles";
+const PROFILES_PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
+const PROFILE_HEIGHT: f32 = 58.0;
+
+fn profile_properties() -> Value {
+    Bus::system().call(
+        PROFILES,
+        PROFILES_PATH,
+        "org.freedesktop.DBus.Properties",
+        "GetAll",
+        &[Argument::from(PROFILES)],
+    )
+}
+
+fn supports_profile(properties: &Value, profile: &str) -> bool {
+    properties
+        .get("Profiles")
+        .list()
+        .iter()
+        .any(|entry| entry.get("Profile").text() == profile)
+}
+
+#[derive(Default)]
+struct PowerProfiles {
+    properties: Value,
+    busy: bool,
+    failed: bool,
+}
+
+impl Service for PowerProfiles {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn listen() {
+        let changes = Bus::system().property_changes(PROFILES_PATH);
+        loop {
+            let properties = profile_properties();
+            if Self::read().properties != properties {
+                Self::write().properties = properties;
+            }
+            if changes.recv().is_err() {
+                return;
+            }
+        }
+    }
+}
+
+fn set_profile(profile: &'static str) {
+    {
+        let mut profiles = PowerProfiles::write();
+        if profiles.busy
+            || !supports_profile(&profiles.properties, profile)
+            || profiles.properties.get("ActiveProfile").text() == profile
+        {
+            return;
+        }
+        profiles.busy = true;
+        profiles.failed = false;
+    }
+    thread::spawn(move || {
+        Bus::system().set_property(
+            PROFILES,
+            PROFILES_PATH,
+            PROFILES,
+            "ActiveProfile",
+            Argument::from(profile),
+        );
+        let properties = profile_properties();
+        let mut profiles = PowerProfiles::write();
+        profiles.failed = properties.get("ActiveProfile").text() != profile;
+        profiles.properties = properties;
+        profiles.busy = false;
+    });
+}
+
+fn profile_controls(overlay: &Overlay, theme: &Theme, width: f32) -> Column {
+    let profiles = PowerProfiles::read();
+    let title = if profiles.failed {
+        "Profile change failed · try again"
+    } else if profiles.busy {
+        "Switching power profile…"
+    } else if profiles.properties.get("ActiveProfile").text().is_empty() {
+        "Power profiles unavailable"
+    } else {
+        "Power profile"
+    };
+    let buttons = [
+        ("Saving", "power-saver"),
+        ("Balanced", "balanced"),
+        ("Powerful", "performance"),
+    ]
+    .into_iter()
+    .map(|(label, profile)| {
+        let selected = profiles.properties.get("ActiveProfile").text() == profile;
+        let available = !profiles.busy && supports_profile(&profiles.properties, profile);
+        let name = format!("battery:profile:{profile}");
+        let button = Rectangle::new()
+            .width((width - 12.0) / 3.0)
+            .height(36.0)
+            .radius(12.0)
+            .fill(if selected {
+                theme.accent
+            } else if available && hovered(overlay, &name) {
+                theme.selected_surface
+            } else {
+                theme.surface
+            })
+            .align_child(Center, Center)
+            .child(
+                Text::new(label)
+                    .font(fonts::BODY)
+                    .size(11.0)
+                    .weight(Weight::SemiBold)
+                    .color(if selected {
+                        theme.on_accent
+                    } else {
+                        theme.text
+                    }),
+            );
+        Box::new(if available && !selected {
+            button
+                .cursor(Pointer)
+                .on_hover(move |inside| hover(name.clone(), inside))
+                .on_click(move |_| set_profile(profile))
+        } else if !available {
+            button.opacity(0.5)
+        } else {
+            button
+        }) as Box<dyn Widget>
+    })
+    .collect();
+    Column::new(children![
+        Text::new(title)
+            .font(fonts::BODY)
+            .size(11.0)
+            .color(if profiles.failed {
+                theme.danger
+            } else {
+                theme.muted_text
+            }),
+        Row::new(buttons).gap(6.0),
+    ])
+    .height(PROFILE_HEIGHT)
+    .gap(8.0)
+}
 
 fn level_icon(percent: Option<f64>) -> &'static str {
     match percent
@@ -186,8 +332,7 @@ impl Service for Charge {
     }
 
     fn listen() {
-        let mut signals =
-            Bus::system().signals("org.freedesktop.DBus.Properties", "PropertiesChanged");
+        let changes = Bus::system().property_changes("/org/freedesktop/UPower");
         loop {
             // Read hardware outside the UI's service lock.
             let state = Snapshot::read();
@@ -203,7 +348,7 @@ impl Service for Charge {
             }
             // UPower already monitors the battery. Do not continually query
             // Dell firmware while the panel is closed (or the desktop idle).
-            if !signals.any(|signal| signal.path().starts_with("/org/freedesktop/UPower")) {
+            if changes.recv().is_err() {
                 return;
             }
         }
@@ -377,7 +522,7 @@ pub fn view(overlay: &Overlay, theme: &Theme, width: f32, height: f32) -> Column
         .child(Column::new(rows));
     let area = Rectangle::new()
         .width(width)
-        .height((height - 90.0 - 48.0 - 32.0 - 30.0).max(0.0))
+        .height((height - 90.0 - PROFILE_HEIGHT - 48.0 - 32.0 - 40.0).max(0.0).min(count * 26.0 + 20.0))
         .child(ScrollArea::new("battery-details", details));
     let note = if charge.failed {
         "Charge change failed · try again"
@@ -408,6 +553,7 @@ pub fn view(overlay: &Overlay, theme: &Theme, width: f32, height: f32) -> Column
         );
     Column::new(children![
         header,
+        profile_controls(overlay, theme, width),
         area,
         mode_button(overlay, theme, &charge, width),
         footer
@@ -483,6 +629,34 @@ fn mode_button(overlay: &Overlay, theme: &Theme, charge: &Charge, width: f32) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_advertised_power_profiles_are_available() {
+        let properties = Value::Map(std::collections::BTreeMap::from([
+            (
+                "ActiveProfile".to_owned(),
+                Value::Text("balanced".to_owned()),
+            ),
+            (
+                "Profiles".to_owned(),
+                Value::List(
+                    ["power-saver", "balanced"]
+                        .into_iter()
+                        .map(|profile| {
+                            Value::Map(std::collections::BTreeMap::from([(
+                                "Profile".to_owned(),
+                                Value::Text(profile.to_owned()),
+                            )]))
+                        })
+                        .collect(),
+                ),
+            ),
+        ]));
+        assert!(supports_profile(&properties, "power-saver"));
+        assert!(supports_profile(&properties, "balanced"));
+        assert!(!supports_profile(&properties, "performance"));
+        assert!(!supports_profile(&Value::Nothing, "balanced"));
+    }
 
     #[test]
     fn draining_uses_reported_time_or_energy_estimate() {

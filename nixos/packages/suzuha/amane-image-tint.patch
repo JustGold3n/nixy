@@ -1,0 +1,143 @@
+--- a/src/graphics/color.rs
++++ b/src/graphics/color.rs
+@@ -1,4 +1,4 @@
+-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+ pub struct Color {
+     pub(crate) r: u8,
+     pub(crate) g: u8,
+--- a/src/graphics/image.rs
++++ b/src/graphics/image.rs
+@@ -19,6 +19,7 @@
+ use zune_jpeg::zune_core::options::DecoderOptions;
+ 
+ use crate::changes;
++use crate::Color;
+ 
+ const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+ 
+@@ -58,8 +59,8 @@
+  */
+ struct Decoded;
+ 
+-// a file, the size it is shrunk to cover (none for its own size), and how far it is blurred
+-type Key = (PathBuf, Option<(u32, u32)>, u32);
++// File, thumbnail size, blur radius, and optional symbolic foreground.
++type Key = (PathBuf, Option<(u32, u32)>, u32, Option<Color>);
+ 
+ // every image asked for: none while it is still decoding, or when it could not be read
+ static LOADED: LazyLock<Mutex<HashMap<Key, Option<Arc<Bitmap>>>>> =
+@@ -71,9 +72,13 @@
+  * left out, then the window is woken to draw it
+  */
+ pub fn load(path: &Path, cover: Option<(u32, u32)>, blur: u32) -> Option<Arc<Bitmap>> {
++    load_tinted(path, cover, blur, None)
++}
++
++pub fn load_tinted(path: &Path, cover: Option<(u32, u32)>, blur: u32, tint: Option<Color>) -> Option<Arc<Bitmap>> {
+     let mut loaded = LOADED.lock().unwrap_or_else(PoisonError::into_inner);
+ 
+-    let key = (path.to_path_buf(), cover, blur);
++    let key = (path.to_path_buf(), cover, blur, tint);
+ 
+     if let Some(image) = loaded.get(&key) {
+         if image.is_none() {
+@@ -93,7 +98,7 @@
+ }
+ 
+ fn decode(key: Key) {
+-    let (path, cover, blur) = &key;
++    let (path, cover, blur, tint) = &key;
+ 
+     // a broken file stays empty instead of taking the shell down
+     let Some(image) = read(path) else {
+@@ -110,7 +115,15 @@
+     let image = shrink::to_fit(image, 8192);
+ 
+     // blurred after shrinking, where there are far fewer pixels to average
+-    let image = soften::soften(image, *blur);
++    let mut image = soften::soften(image, *blur);
++    if let Some(color) = tint {
++        for pixel in Arc::make_mut(&mut image.pixels).chunks_exact_mut(4) {
++            pixel[0] = color.red();
++            pixel[1] = color.green();
++            pixel[2] = color.blue();
++            pixel[3] = (u16::from(pixel[3]) * u16::from(color.alpha()) / 255) as u8;
++        }
++    }
+ 
+     LOADED
+         .lock()
+@@ -127,7 +140,7 @@
+ pub fn forget(image: &Arc<Bitmap>) {
+     let mut loaded = LOADED.lock().unwrap_or_else(PoisonError::into_inner);
+ 
+-    loaded.retain(|(_, cover, _), kept| {
++    loaded.retain(|(_, cover, _, _), kept| {
+         let same = kept.as_ref().is_some_and(|kept| Arc::ptr_eq(kept, image));
+ 
+         cover.is_some() || !same
+--- a/src/style/image.rs
++++ b/src/style/image.rs
+@@ -1,6 +1,7 @@
+ use std::path::{Path, PathBuf};
+ 
+ use crate::graphics::{Area, image};
++use crate::Color;
+ 
+ pub struct Image {
+     pub(crate) path: PathBuf,
+@@ -11,6 +12,7 @@
+ 
+     // how far the decoded copy is blurred, in its own pixels
+     pub(crate) blur: u32,
++    pub(crate) tint: Option<Color>,
+ }
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -32,6 +34,7 @@
+             fit: Fit::Cover,
+             thumbnail: None,
+             blur: 0,
++            tint: None,
+         }
+     }
+ 
+@@ -41,6 +44,7 @@
+             fit: Fit::Contain,
+             thumbnail: None,
+             blur: 0,
++            tint: None,
+         }
+     }
+ 
+@@ -50,7 +54,18 @@
+             fit: Fit::Stretch,
+             thumbnail: None,
+             blur: 0,
++            tint: None,
+         }
++    }
++
++    // Recolor a symbolic icon while preserving its original alpha mask.
++    pub fn tint(mut self, color: Color) -> Self {
++        self.tint = Some(color);
++        self
++    }
++
++    pub fn is_ready(&self) -> bool {
++        image::load_tinted(&self.path, self.thumbnail, self.blur, self.tint).is_some()
+     }
+ 
+     /*
+--- a/src/widgets/rectangle/draw.rs
++++ b/src/widgets/rectangle/draw.rs
+@@ -117,7 +117,7 @@
+ 
+ fn paint_image(fill: &Image, renderer: &mut Renderer, area: Area, radius: Corners) {
+     // still decoding, or unreadable
+-    let Some(image) = image::load(&fill.path, fill.thumbnail, fill.blur) else {
++    let Some(image) = image::load_tinted(&fill.path, fill.thumbnail, fill.blur, fill.tint) else {
+         return;
+     };
+ 

@@ -1,0 +1,6 @@
+(import ./general.nix)
+++ (import ./tools.nix)
+++ (import ./entertainment.nix)
+++ (import ./infosec.nix)
+++ (import ./other.nix)
+++ (import ./jack.nix)

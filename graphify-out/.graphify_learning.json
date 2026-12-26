@@ -1,5 +1,27 @@
 {
-  "generated_at": "2026-11-04T20:03:28.829003+00:00",
-  "nodes": {},
+  "generated_at": "2026-12-22T05:54:30.241559+00:00",
+  "nodes": {
+    "docs_nixy_nixtop_desktop_and_laptop": {
+      "code_fingerprint": "740907027c4db4688f1d5920bd22d7dca13fec44860ee82123b5b146fb928ab9",
+      "label": "Nixtop desktop and laptop",
+      "last": "2026-12-03T08:44:52.006254+00:00",
+      "provenance": [
+        {
+          "date": "2026-12-03T08:44:52.006254+00:00",
+          "outcome": "useful",
+          "q": "then fix it"
+        },
+        {
+          "date": "2026-12-03T08:39:45.913446+00:00",
+          "outcome": "useful",
+          "q": "I have rebooted check if everyting works and is correct"
+        }
+      ],
+      "score": 1.292846689,
+      "source_file": "docs/NIXY.md",
+      "status": "preferred",
+      "uses": 2
+    }
+  },
   "version": 1
 }

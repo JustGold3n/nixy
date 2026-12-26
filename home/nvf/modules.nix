@@ -1,0 +1,9 @@
+[
+  ./options.nix
+  ./languages.nix
+  ./picker.nix
+  ./snacks.nix
+  ./keymaps.nix
+  ./utils.nix
+  ./mini.nix
+]

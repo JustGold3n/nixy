@@ -16,6 +16,21 @@ local function accents()
   -- Also cover the fallback theme before Suzuha exports its first palette.
   local palette = current and current.palette
     or require("catppuccin.palettes").get_palette()
+  if vim.g.neovide then
+    -- Give the GUI a palette color instead of its black terminal fallback.
+    local background = tonumber(palette.base:sub(2), 16)
+    local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+    normal.bg = background
+    vim.api.nvim_set_hl(0, "Normal", normal)
+    -- Let these overlays share the editor's glass instead of stacking fills.
+    for _, name in ipairs({ "NoiceCmdlinePopup", "NoiceCmdlinePopupBorder",
+        "NoiceCmdlinePopupTitle", "NoicePopupmenu", "NoicePopupmenuBorder" }) do
+      local highlight = vim.api.nvim_get_hl(0, { name = name, link = false })
+      highlight.bg = background
+      highlight.blend = 100
+      vim.api.nvim_set_hl(0, name, highlight)
+    end
+  end
   local muted = {}
   for _, name in ipairs({ "subtext0", "subtext1", "overlay0", "overlay1", "overlay2",
       "surface0", "surface1", "surface2" }) do

@@ -1,0 +1,35 @@
+--- a/cli/template/example/suzuha/wallpaper/picker/state.rs
++++ b/cli/template/example/suzuha/wallpaper/picker/state.rs
+@@ -45,6 +45,8 @@
+ impl Picker {
+     // opens on the wallpaper that is on screen, with the folder read again
+     pub fn show(&mut self, current: &str) {
++        amane::TextInput::unfocus();
++
+         self.files = list_folder();
+
+         let index = self.files.iter().position(|file| file == current).unwrap_or(0);
+--- a/cli/template/example/suzuha/overlay/launcher.rs
++++ b/cli/template/example/suzuha/overlay/launcher.rs
+@@ -1,6 +1,9 @@
+ mod results;
+ mod clipboard;
+ mod calculator;
++
++#[cfg(test)]
++mod wallpaper_tests;
+
+ use std::cell::{Cell, RefCell};
+
+@@ -63,6 +66,11 @@
+
+ // none while fully hidden
+ pub fn view(overlay: &Overlay, theme: &Theme, screen: Region) -> Option<PanelView> {
++    // A drawn launcher input takes focus, even when another window is above it.
++    if crate::wallpaper::picker::Picker::read().shown {
++        return None;
++    }
++
+     let progress = overlay.launcher.progress.value();
+
+     if progress <= 0.001 {

@@ -1,0 +1,190 @@
+--- a/src/polkitgnomeauthenticationdialog.c
++++ b/src/polkitgnomeauthenticationdialog.c
+@@ -264,75 +264,17 @@
+
+ static GtkWidget *
+ get_image (PolkitGnomeAuthenticationDialog *dialog)
+ {
+-  GdkPixbuf *pixbuf;
+-  GdkPixbuf *copy_pixbuf;
+-  GdkPixbuf *vendor_pixbuf;
++  const gchar *icon_name = dialog->priv->icon_name;
+   GtkWidget *image;
+
+-  image = NULL;
+-  pixbuf = NULL;
+-  copy_pixbuf = NULL;
+-  vendor_pixbuf = NULL;
+-
+-  if (dialog->priv->icon_name == NULL || strlen (dialog->priv->icon_name) == 0)
+-    {
+-      image = gtk_image_new_from_stock (GTK_STOCK_DIALOG_AUTHENTICATION, GTK_ICON_SIZE_DIALOG);
+-      goto out;
+-    }
+-
+-  vendor_pixbuf = gtk_icon_theme_load_icon (gtk_icon_theme_get_default (),
+-                                            dialog->priv->icon_name,
+-                                            48,
+-                                            0,
+-                                            NULL);
+-  if (vendor_pixbuf == NULL)
+-    {
+-      g_warning ("No icon for themed icon with name '%s'", dialog->priv->icon_name);
+-      image = gtk_image_new_from_stock (GTK_STOCK_DIALOG_AUTHENTICATION, GTK_ICON_SIZE_DIALOG);
+-      goto out;
+-    }
+-
+-
+-  pixbuf = gtk_icon_theme_load_icon (gtk_icon_theme_get_default (),
+-                                     GTK_STOCK_DIALOG_AUTHENTICATION,
+-                                     48,
+-                                     0,
+-                                     NULL);
+-  if (pixbuf == NULL)
+-    {
+-      g_warning ("Unable to get a pixbuf for GTK_STOCK_DIALOG_AUTHENTICATION (%s) at size 48",
+-                 GTK_STOCK_DIALOG_AUTHENTICATION);
+-      image = gtk_image_new_from_pixbuf (vendor_pixbuf);
+-      goto out;
+-    }
+-
+-  /* need to copy the pixbuf since we're modifying it */
+-  copy_pixbuf = gdk_pixbuf_copy (pixbuf);
+-  if (copy_pixbuf == NULL)
+-    goto out;
+-
+-  /* blend the vendor icon in the bottom right quarter */
+-  gdk_pixbuf_composite (vendor_pixbuf,
+-                        copy_pixbuf,
+-                        24, 24, 24, 24,
+-                        24, 24, 0.5, 0.5,
+-                        GDK_INTERP_BILINEAR,
+-                        255);
+-
+-  image = gtk_image_new_from_pixbuf (copy_pixbuf);
+-
+-out:
+-  if (pixbuf != NULL)
+-    g_object_unref (pixbuf);
+-
+-  if (copy_pixbuf != NULL)
+-    g_object_unref (copy_pixbuf);
+-
+-  if (vendor_pixbuf != NULL)
+-    g_object_unref (vendor_pixbuf);
++  if (icon_name == NULL || *icon_name == '\0' ||
++      !gtk_icon_theme_has_icon (gtk_icon_theme_get_default (), icon_name))
++    icon_name = "changes-prevent-symbolic";
+
++  image = gtk_image_new_from_icon_name (icon_name, GTK_ICON_SIZE_DIALOG);
++  gtk_image_set_pixel_size (GTK_IMAGE (image), 32);
+   return image;
+ }
+
+ static void
+@@ -527,30 +469,34 @@
+
+   if (G_OBJECT_CLASS (polkit_gnome_authentication_dialog_parent_class)->constructed != NULL)
+     G_OBJECT_CLASS (polkit_gnome_authentication_dialog_parent_class)->constructed (object);
+
++  gtk_widget_set_name (GTK_WIDGET (dialog), "permission-dialog");
++
+   have_user_combobox = FALSE;
+
+   dialog->priv->cancel_button = gtk_dialog_add_button (GTK_DIALOG (dialog),
+                                                             GTK_STOCK_CANCEL,
+                                                             GTK_RESPONSE_CANCEL);
+   dialog->priv->auth_button = gtk_dialog_add_button (GTK_DIALOG (dialog),
+                                                           _("_Authenticate"),
+                                                           GTK_RESPONSE_OK);
++  gtk_style_context_add_class (gtk_widget_get_style_context (dialog->priv->auth_button),
++                               GTK_STYLE_CLASS_SUGGESTED_ACTION);
+   gtk_dialog_set_default_response (GTK_DIALOG (dialog), GTK_RESPONSE_OK);
+
+   content_area = gtk_dialog_get_content_area (GTK_DIALOG (dialog));
+   action_area = gtk_dialog_get_action_area (GTK_DIALOG (dialog));
+
+-  gtk_container_set_border_width (GTK_CONTAINER (dialog), 5);
+-  gtk_box_set_spacing (GTK_BOX (content_area), 2); /* 2 * 5 + 2 = 12 */
+-  gtk_container_set_border_width (GTK_CONTAINER (action_area), 5);
+-  gtk_box_set_spacing (GTK_BOX (action_area), 6);
++  gtk_container_set_border_width (GTK_CONTAINER (dialog), 18);
++  gtk_box_set_spacing (GTK_BOX (content_area), 12);
++  gtk_container_set_border_width (GTK_CONTAINER (action_area), 0);
++  gtk_box_set_spacing (GTK_BOX (action_area), 8);
+   gtk_window_set_resizable (GTK_WINDOW (dialog), FALSE);
+-  gtk_window_set_icon_name (GTK_WINDOW (dialog), GTK_STOCK_DIALOG_AUTHENTICATION);
++  gtk_window_set_icon_name (GTK_WINDOW (dialog), "changes-prevent");
+
+   hbox = gtk_hbox_new (FALSE, 12);
+-  gtk_container_set_border_width (GTK_CONTAINER (hbox), 5);
++  gtk_container_set_border_width (GTK_CONTAINER (hbox), 0);
+   gtk_box_pack_start (GTK_BOX (content_area), hbox, TRUE, TRUE, 0);
+
+   image = get_image (dialog);
+   gtk_misc_set_alignment (GTK_MISC (image), 0.5, 0.0);
+@@ -560,17 +506,21 @@
+   gtk_box_pack_start (GTK_BOX (hbox), main_vbox, TRUE, TRUE, 0);
+
+   /* main message */
+   label = gtk_label_new (NULL);
+-  s = g_strdup_printf ("<big><b>%s</b></big>", dialog->priv->message);
++  gtk_style_context_add_class (gtk_widget_get_style_context (label), "permission-title");
++  s = g_strdup_printf ("<b>%s</b>", dialog->priv->message);
+   gtk_label_set_markup (GTK_LABEL (label), s);
+   g_free (s);
+   gtk_misc_set_alignment (GTK_MISC (label), 0.0, 0.5);
+   gtk_label_set_line_wrap (GTK_LABEL (label), TRUE);
++  gtk_label_set_line_wrap_mode (GTK_LABEL (label), PANGO_WRAP_WORD_CHAR);
++  gtk_label_set_max_width_chars (GTK_LABEL (label), 40);
+   gtk_box_pack_start (GTK_BOX (main_vbox), label, FALSE, FALSE, 0);
+
+   /* secondary message */
+   label = gtk_label_new (NULL);
++  gtk_style_context_add_class (gtk_widget_get_style_context (label), "permission-description");
+   if (g_strv_length (dialog->priv->users) > 1)
+     {
+           gtk_label_set_markup (GTK_LABEL (label),
+                                 _("An application is attempting to perform an action that requires privileges. "
+@@ -592,8 +542,10 @@
+         }
+     }
+   gtk_misc_set_alignment (GTK_MISC (label), 0.0, 0.5);
+   gtk_label_set_line_wrap (GTK_LABEL (label), TRUE);
++  gtk_label_set_line_wrap_mode (GTK_LABEL (label), PANGO_WRAP_WORD_CHAR);
++  gtk_label_set_max_width_chars (GTK_LABEL (label), 40);
+   gtk_box_pack_start (GTK_BOX (main_vbox), label, FALSE, FALSE, 0);
+
+   /* user combobox */
+   if (g_strv_length (dialog->priv->users) > 1)
+@@ -635,9 +587,12 @@
+
+   /* A label for showing PAM_TEXT_INFO and PAM_TEXT_ERROR messages */
+   label = gtk_label_new (NULL);
+   gtk_label_set_line_wrap (GTK_LABEL (label), TRUE);
++  gtk_label_set_line_wrap_mode (GTK_LABEL (label), PANGO_WRAP_WORD_CHAR);
++  gtk_label_set_max_width_chars (GTK_LABEL (label), 40);
+   gtk_box_pack_start (GTK_BOX (vbox), label, FALSE, FALSE, 0);
++  gtk_misc_set_alignment (GTK_MISC (label), 0.0, 0.5);
+   dialog->priv->info_label = label;
+
+   /* Details */
+   details_expander = gtk_expander_new_with_mnemonic (_("<small><b>_Details</b></small>"));
+@@ -737,8 +692,17 @@
+ static void
+ polkit_gnome_authentication_dialog_class_init (PolkitGnomeAuthenticationDialogClass *klass)
+ {
+   GObjectClass *gobject_class = G_OBJECT_CLASS (klass);
++  GtkCssProvider *css;
++
++  css = gtk_css_provider_new ();
++  gtk_css_provider_load_from_path (css, "@dialogCss@", NULL);
++  gtk_style_context_add_provider_for_screen (gdk_screen_get_default (),
++                                            GTK_STYLE_PROVIDER (css),
++                                            GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
++  g_object_unref (css);
++
+
+   g_type_class_add_private (klass, sizeof (PolkitGnomeAuthenticationDialogPrivate));
+
+   gobject_class->finalize = polkit_gnome_authentication_dialog_finalize;

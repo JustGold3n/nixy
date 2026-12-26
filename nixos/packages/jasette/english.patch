@@ -1,0 +1,305 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -23,6 +23,7 @@
+ mod wallpaper;
+ mod media;
+ mod editing;
++mod bridge_errors;
+ mod downloads;
+ mod downloads_ui;
+ mod apercu;
+@@ -1926,7 +1927,7 @@
+ 
+ impl Etat {
+     fn texte(self) -> &'static str {
+-        match self {
++        t(match self {
+             Etat::Demarrage => "Démarrage",
+             Etat::NonAssocie => "Non connecté",
+             Etat::Association => "Association",
+@@ -1934,7 +1935,7 @@
+             Etat::Pret => "Connecté",
+             Etat::TelephoneHorsLigne => "Téléphone hors ligne",
+             Etat::Reconnexion => "Reconnexion…",
+-        }
++        })
+     }
+     fn couleur(self) -> u32 {
+         match self {
+@@ -3336,6 +3337,7 @@
+     #[cfg(target_os = "macos")]
+     return macos::commande_connexion();
+     let mut c = std::process::Command::new("python3");
++    c.env("JASETTE_LANGUE", if anglais() { "en" } else { "fr" });
+     let sans_wayland = std::env::var_os("WAYLAND_DISPLAY").map_or(true, |v| v.is_empty());
+     if sans_wayland && std::env::var_os("DISPLAY").is_some() && std::env::var_os("GDK_BACKEND").is_none() {
+         c.env("GDK_BACKEND", "x11");
+@@ -3984,7 +3986,7 @@
+         let cache = cache::CacheLocal::charger(&source_cache(&reglages));
+         let (pont, erreur) = match lancer_pont(&reglages, Service::GoogleMessages) {
+             Ok(p) => (Some(p), None),
+-            Err(e) => (None, Some(format!("Pont introuvable : {e}"))),
++            Err(e) => (None, Some(format!("{}: {e}", t("Pont introuvable")))),
+         };
+         let fenetre = window.window_handle();
+         // Events from the bridge, the login window and notifications, every 50 ms.
+@@ -4713,8 +4715,8 @@
+                     self.besoin_nip = true;
+                 } else if v.get("ok").and_then(Value::as_bool) == Some(true) {
+                     self.besoin_nip = false;
+-                } else if let Some(texte) = v.get("text").and_then(Value::as_str) {
+-                    self.erreur = Some(format!("Messenger : {texte}"));
++                } else if v.get("text").is_some() {
++                    self.erreur = Some(format!("Messenger: {}", texte_erreur_pont(&v)));
+                 }
+             }
+             "search" => {
+@@ -4776,21 +4778,23 @@
+                 }
+             }
+             "error" => {
+-                if let Some(texte) = v.get("text").and_then(Value::as_str) {
++                if v.get("text").is_some() || v.get("text_en").is_some() {
+                     // No red error for a service never connected, except
+                     // while it's being linked (add screen or window open).
+                     let m = self.meta(svc);
+-                    // A failed deletion always shows: the conversation reappears.
+-                    let suppression = v.get("where").and_then(Value::as_str) == Some("delete");
+-                    if suppression || m.deja_connu(svc) || m.connexion_ouverte || self.ajout_service == Some(svc) {
+-                        self.erreur = Some(format!("{} : {texte}", svc.court()));
++                    let modification = matches!(v["where"].as_str(), Some("delete" | "edit"));
++                    if modification || m.deja_connu(svc) || m.connexion_ouverte || self.ajout_service == Some(svc) {
++                        self.erreur = Some(format!("{}: {}", svc.court(), texte_erreur_pont(&v)));
+                     } else {
+-                        eprintln!("jasette : {} : {texte}", svc.court());
++                        eprintln!("jasette: {}: {}", svc.court(), v["text"].as_str().unwrap_or_default());
+                     }
+                 }
+             }
+             // This service's bridge stopped: don't stay "pairing".
+             "pont_ferme" => {
++                if let Some(edit) = self.ouverts.edition.as_mut().filter(|edit| service_de(&edit.conv) == svc) {
++                    edit.rejeter("", "");
++                }
+                 let m = self.meta_mut(svc);
+                 let connu = m.deja_connu(svc);
+                 m.pont = None;
+@@ -4875,7 +4879,7 @@
+             _ => ("jasette-connexion-meta.py", "--messenger"),
+         };
+         let Some(script) = script_connexion_nomme(nom) else {
+-            self.erreur = Some(format!("{nom} introuvable"));
++            self.erreur = Some(format!("{}: {nom}", t("Fenêtre de connexion introuvable")));
+             return;
+         };
+         self.erreur = None;
+@@ -4896,7 +4900,7 @@
+                         _ => Err(t("Connexion annulée").to_string()),
+                     }
+                 }
+-                Err(e) => Err(format!("Fenêtre de connexion : {e}")),
++                Err(e) => Err(format!("{}: {e}", t("Fenêtre de connexion"))),
+             };
+             if let Ok(mut slot) = retour.lock() {
+                 *slot = Some(r);
+@@ -5534,7 +5538,7 @@
+             return;
+         }
+         let Some(script) = script_connexion() else {
+-            self.erreur = Some("jasette-connexion.py introuvable".into());
++            self.erreur = Some(t("Fenêtre de connexion introuvable").into());
+             return;
+         };
+         self.erreur = None;
+@@ -5552,10 +5556,10 @@
+                     let texte = String::from_utf8_lossy(&out.stdout);
+                     match texte.lines().rev().find_map(|l| serde_json::from_str::<Value>(l).ok()) {
+                         Some(v) if v.get("cookies").is_some() => Ok(v),
+-                        _ => Err("Connexion annulée".to_string()),
++                        _ => Err(t("Connexion annulée").to_string()),
+                     }
+                 }
+-                Err(e) => Err(format!("Fenêtre de connexion : {e}")),
++                Err(e) => Err(format!("{}: {e}", t("Fenêtre de connexion"))),
+             };
+             if let Ok(mut slot) = retour.lock() {
+                 *slot = Some(r);
+@@ -6032,8 +6036,7 @@
+                 self.etat = Etat::NonAssocie;
+             }
+             "error" => {
+-                let texte = v.get("text").and_then(Value::as_str).unwrap_or_default();
+-                self.erreur = Some(texte.to_string());
++                self.erreur = Some(texte_erreur_pont(&v).to_string());
+                 if v.get("where").and_then(Value::as_str) == Some("messages") {
+                     self.chargement = None;
+                     self.fil_plus_loin = false;
+@@ -6047,7 +6050,7 @@
+                     self.retirer_conversation(&id);
+                 }
+             }
+-            "pont_ferme" => self.erreur = Some("Le pont s'est arrêté (voir le terminal).".into()),
++            "pont_ferme" => self.erreur = Some(t("Le pont s'est arrêté (voir le terminal).").into()),
+             _ => {}
+         }
+     }
+@@ -6751,7 +6754,7 @@
+                 Ok(enfant) => {
+                     self.lecture = Some(Lecture { media_id: p.media_id.clone(), enfant, debut: Instant::now(), depuis })
+                 }
+-                Err(e) => self.erreur = Some(format!("Lecture : {e}")),
++                Err(e) => self.erreur = Some(format!("{}: {e}", t("Lecture audio"))),
+             }
+             return;
+         }
+@@ -6766,7 +6769,7 @@
+             Ok(enfant) => {
+                 self.lecture = Some(Lecture { media_id: p.media_id.clone(), enfant, debut: Instant::now(), depuis })
+             }
+-            Err(e) => self.erreur = Some(format!("Lecture : {e}")),
++            Err(e) => self.erreur = Some(format!("{}: {e}", t("Lecture audio"))),
+         }
+     }
+ 
+@@ -7293,7 +7296,7 @@
+         {
+             match macos::enregistrer_vocal(&fichier) {
+                 Ok(enfant) => self.vocal = Some(Vocal { enfant, fichier, debut: Instant::now() }),
+-                Err(e) => self.erreur = Some(format!("Micro : {e}")),
++                Err(e) => self.erreur = Some(format!("{}: {e}", t("Microphone"))),
+             }
+             return;
+         }
+@@ -7306,7 +7309,7 @@
+             .spawn()
+         {
+             Ok(enfant) => self.vocal = Some(Vocal { enfant, fichier, debut: Instant::now() }),
+-            Err(e) => self.erreur = Some(format!("Micro : {e}")),
++            Err(e) => self.erreur = Some(format!("{}: {e}", t("Microphone"))),
+         }
+     }
+ 
+@@ -7676,7 +7679,7 @@
+                                     .items_center()
+                                     .gap(px(6.))
+                                     .child(div().size(px(8.)).rounded(rayon(4.)).bg(c(etat.couleur())))
+-                                    .child(div().text_size(px(12.5)).text_color(th().texte_pale).child(t(etat.texte()))),
++                                    .child(div().text_size(px(12.5)).text_color(th().texte_pale).child(etat.texte())),
+                             ),
+                     )
+                     .when(n > 0, |d| {
+@@ -7971,7 +7974,7 @@
+         // The service's status banner.
+         if self.etat != Etat::Pret && self.etat != Etat::Demarrage && !self.banniere_fermee && !self.google_absent {
+             let texte = match self.etat {
+-                Etat::NonAssocie => "Google Messages déconnecté".to_string(),
++                Etat::NonAssocie => t("Google Messages déconnecté").to_string(),
+                 e => format!("Google Messages · {}", e.texte()),
+             };
+             haut += 54.;
+@@ -12294,7 +12297,7 @@
+                     .items_center()
+                     .gap(px(6.))
+                     .child(div().size(px(7.)).rounded(rayon(7.)).bg(c(e.couleur())))
+-                    .child(format!("{}{} {}", s.court(), if anglais() { ":" } else { " :" }, t(e.texte())))
++                    .child(format!("{}{} {}", s.court(), if anglais() { ":" } else { " :" }, e.texte()))
+             });
+             // Services other than Google connect from here, through the server:
+             // commands go through it, QR codes come back through its replay, and
+@@ -12663,7 +12666,7 @@
+         self.google_absent = false;
+         match lancer_pont(&self.reglages, Service::GoogleMessages) {
+             Ok(p) => self.pont = Some(p),
+-            Err(e) => self.erreur = Some(format!("Pont introuvable : {e}")),
++            Err(e) => self.erreur = Some(format!("{}: {e}", t("Pont introuvable"))),
+         }
+         self.ajout_service = None;
+         self.cookies_x = None;
+@@ -14021,7 +14024,7 @@
+                         .text_center()
+                         .text_size(px(13.))
+                         .text_color(th().texte)
+-                        .child("Google Messages > Association d'appareils > Scanner le code QR"),
++                        .child(t("Google Messages > Association d'appareils > Scanner le code QR")),
+                 );
+         } else if let Some(svc) = SERVICES_META.into_iter().find(|s| self.meta(*s).connexion_ouverte) {
+             carte = carte.child(div().mt(px(10.)).text_color(th().texte).child(match svc {
+@@ -15368,6 +15371,16 @@
+     ANGLAIS.load(std::sync::atomic::Ordering::Relaxed)
+ }
+ 
++fn texte_erreur_pont(v: &Value) -> &str {
++    let operation = v["where"].as_str().unwrap_or_default();
++    let raw = v["text"].as_str().unwrap_or_default();
++    let text = bridge_errors::message(operation, raw, v["text_en"].as_str(), anglais());
++    if !raw.is_empty() && text != raw {
++        eprintln!("jasette: bridge error ({operation}): {raw}");
++    }
++    text
++}
++
+ /// The translation of an interface text (written in French in the code).
+ fn t(fr: &'static str) -> &'static str {
+     // Windows: a few texts specific to that version (src/windows.rs).
+@@ -15379,6 +15392,15 @@
+         return fr;
+     }
+     match fr {
++        "Fenêtre de connexion" => "Sign-in window",
++        "Fenêtre de connexion introuvable" => "Sign-in window not found",
++        "Lecture audio" => "Audio playback",
++        "Poubelle" => "Trash",
++        "Le pont s'est arrêté (voir le terminal)." => "The bridge stopped. See the Jasette logs for details.",
++        "Google Messages > Association d'appareils > Scanner le code QR" => "Google Messages > Device pairing > QR code scanner",
++        "Le serveur Jasette n'est pas offert sous Windows : installez-le sur une machine Linux, puis branchez-vous-y." => {
++            "The Jasette server is unavailable on Windows. Install it on a Linux machine and connect to it."
++        }
+         "🎤 Message vocal" => "🎤 Voice message",
+         "Changer le nom et la photo" => "Change name & picture",
+         "Changer la photo" => "Change picture",
+@@ -16117,7 +16139,7 @@
+             t.input = blanc(0.);
+         });
+         let reglages = Reglages::charger();
+-        ANGLAIS.store(reglages.langue == "en", std::sync::atomic::Ordering::Relaxed);
++        ANGLAIS.store(reglages.langue != "fr", std::sync::atomic::Ordering::Relaxed);
+         // Flatpak, snap: the icon comes from the package, the switch is hidden.
+         ICONE_EST_BLANCHE.store(reglages.icone == "blanche" && !paquet_confine(), Ordering::Relaxed);
+         rafraichir_verre();
+--- a/src/ouverts.rs
++++ b/src/ouverts.rs
+@@ -513,7 +513,7 @@
+                         format!("{} demande d'attendre {attente} s.", svc.court())
+                     }
+                 } else {
+-                    texte_code(&code).map(str::to_string).unwrap_or_else(|| s("text"))
++                    texte_code(&code).unwrap_or_else(|| crate::texte_erreur_pont(v)).to_string()
+                 };
+                 match ou.as_str() {
+                     "chercher_salons" | "serveurs_salons" | "rejoindre_salon" => {
+@@ -597,7 +597,7 @@
+             return;
+         }
+         let Some(script) = script_connexion_nomme(nom) else {
+-            self.erreur = Some(format!("{nom} introuvable"));
++            self.erreur = Some(format!("{}: {nom}", t("Fenêtre de connexion introuvable")));
+             return;
+         };
+         self.meta_mut(svc).connexion_ouverte = true;
+@@ -617,7 +617,7 @@
+                         _ => Err(t("Connexion annulée").to_string()),
+                     }
+                 }
+-                Err(e) => Err(format!("Fenêtre de connexion : {e}")),
++                Err(e) => Err(format!("{}: {e}", t("Fenêtre de connexion"))),
+             };
+             if let Ok(mut slot) = retour.lock() {
+                 *slot = Some(r);
+@@ -1766,6 +1766,7 @@
+         let id = edit.id.clone();
+         edit.attente = Some(texte.to_string());
+         if identique { edit.confirme = true; return true; }
++        self.erreur = None;
+         self.commande(json!({"cmd": "edit", "conv": conv, "id": id, "text": texte}));
+         true
+     }

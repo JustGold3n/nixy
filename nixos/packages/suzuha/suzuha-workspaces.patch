@@ -112,30 +112,53 @@
  
      Rectangle::new()
          .width(content + STRIP_PADDING * 2.0)
-@@ -141,7 +152,7 @@
-     };
- 
-     let mark = if style == "numbers" {
--        number(workspace.index() as usize, color)
-+        number(workspace_number(workspace), color)
-     } else {
-         Text::new(INACTIVE).size(11.0).font(fonts::SYMBOLS).color(color)
-     };
-@@ -155,6 +166,13 @@
-         .child(mark)
+@@ -128,7 +139,7 @@
+         .child(layers)
  }
  
+-// a small dot or its number, the highlight covers the active one
++// A star for occupied workspaces, a dot for empty ones, or their number.
+ fn slot(workspace: &Workspace, theme: &Theme, style: &str) -> Rectangle {
+     let id = workspace.id();
+ 
+@@ -140,19 +151,27 @@
+         theme.muted_text
+     };
+ 
+-    let mark = if style == "numbers" {
+-        number(workspace.index() as usize, color)
+-    } else {
+-        Text::new(INACTIVE).size(11.0).font(fonts::SYMBOLS).color(color)
+-    };
+-
+-    Rectangle::new()
++    let slot = Rectangle::new()
+         .width(SLOT)
+         .height(SLOT)
+         .cursor(Pointer)
+         .on_click(move |_| Workspaces::focus(id))
+-        .align_child(Center, Center)
+-        .child(mark)
++        .align_child(Center, Center);
++
++    if style == "numbers" {
++        slot.child(number(workspace_number(workspace), color))
++    } else if workspace.windows() > 0 {
++        slot.child(star::view(SLOT, 0.0, color))
++    } else {
++        slot.child(Text::new(INACTIVE).size(11.0).font(fonts::SYMBOLS).color(color))
++    }
++}
++
 +// Numbered names remain stable when Niri reorders or moves workspaces.
 +fn workspace_number(workspace: &Workspace) -> usize {
 +    workspace.name()
 +        .and_then(|name| name.parse().ok())
 +        .unwrap_or(workspace.index() as usize)
-+}
-+
+ }
+ 
  fn number(index: usize, color: Color) -> Text {
-     Text::new(index.to_string())
-         .size(12.0)
-@@ -171,7 +189,7 @@
+@@ -171,7 +190,7 @@
              continue;
          }
  

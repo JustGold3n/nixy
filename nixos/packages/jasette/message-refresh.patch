@@ -1,0 +1,97 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -2847,9 +2847,8 @@
+     messages: HashMap<String, Vec<Msg>>,
+     plus_anciens: HashMap<String, bool>,
+     chargement: Option<String>,
+-    /// The threads received from the bridge since its service became ready: up to date. The
+-    /// others (local cache, server copy) are requested again on opening.
+-    frais: HashSet<String>,
++    /// Threads with a page from the current bridge session and their last refresh.
++    frais: HashMap<String, Instant>,
+     /// The local cache (cache.rs) needs rewriting; its last write.
+     cache_sale: bool,
+     cache_ecrit: Instant,
+@@ -4098,6 +4097,7 @@
+                                 change = true;
+                             }
+                         }
++                        this.rafraichir_fil_visible();
+                         // Marks from the Jasette server (one queue per connection, shared by the services).
+                         let mut marques = this.pont.as_ref().map(|p| p.recevoir_marques()).unwrap_or_default();
+                         for svc in SERVICES_META {
+@@ -4244,7 +4244,7 @@
+             archives_chargees: false,
+             choisie: None,
+             chargement: None,
+-            frais: HashSet::new(),
++            frais: HashMap::new(),
+             cache_sale: false,
+             cache_ecrit: Instant::now(),
+             erreur,
+@@ -5909,7 +5909,9 @@
+                 let more = v.get("more").and_then(Value::as_bool).unwrap_or(false);
+                 // The Jasette server's copy (PROTOCOLE.md, §5.8), before the bridge's answer.
+                 let copie = v.get("cache").and_then(Value::as_bool).unwrap_or(false);
+-                let frais = self.frais.contains(&conv);
++                let frais = self.frais.contains_key(&conv);
++                let suivre = self.choisie.as_deref() == Some(conv.as_str())
++                    && (!frais || self.defile.offset().y + self.defile.max_offset().y <= px(2.));
+                 let liste = self.messages.entry(conv.clone()).or_default();
+                 if older {
+                     let mut nouveaux: Vec<Msg> =
+@@ -5920,13 +5922,13 @@
+                     // Nothing is lost or doubled (by id); an already up-to-date thread ignores it.
+                     if !frais {
+                         *liste = cache::fusionner_copie(liste, items);
+-                        self.descendre = true;
++                        self.descendre |= suivre;
+                     }
+                 } else {
+                     // The page is authoritative; local sends not yet confirmed stay.
+                     *liste = cache::fusionner_page(liste, items);
+-                    self.descendre = true;
+-                    self.frais.insert(conv.clone());
++                    self.descendre |= suivre;
++                    self.frais.insert(conv.clone(), Instant::now());
+                 }
+                 if !(copie && frais) {
+                     self.plus_anciens.insert(conv.clone(), more);
+@@ -6071,11 +6073,27 @@
+         .garder();
+     }
+ 
++    /// Catch up if the visible thread missed a live event. Reuse the bridge's
++    /// history reply so caught-up messages never appear as new notifications.
++    fn rafraichir_fil_visible(&mut self) {
++        if !self.active || self.section.is_some() || self.galerie.is_some() || self.superposition_ouverte() {
++            return;
++        }
++        let Some(id) = self.choisie.as_ref() else { return };
++        if self.etat_de(service_de(id)) != Etat::Pret {
++            return;
++        }
++        let Some(derniere) = self.frais.get_mut(id).filter(|t| t.elapsed() >= Duration::from_secs(60)) else { return };
++        // Space out requests even if the bridge takes a while to respond.
++        *derniere = Instant::now();
++        self.commande(json!({"cmd": "messages", "conv": id, "count": 60}));
++    }
++
+     /// A service becomes ready (again): its threads may no longer be up to date
+     /// (outage, cache); the open one (or loading: requested
+     /// before the bridge was ready) is requested again.
+     fn service_pret(&mut self, svc: Service) {
+-        self.frais.retain(|id| service_de(id) != svc);
++        self.frais.retain(|id, _| service_de(id) != svc);
+         if let Some(id) = self.choisie.clone()
+             && service_de(&id) == svc
+             && (self.messages.contains_key(&id) || self.chargement.as_deref() == Some(id.as_str()))
+@@ -6109,7 +6127,7 @@
+             // Nothing cached: the loading indicator.
+             self.chargement = Some(id.clone());
+             self.commande(json!({"cmd": "messages", "conv": id, "count": 60}));
+-        } else if !self.frais.contains(&id) {
++        } else if !self.frais.contains_key(&id) {
+             // The cache shows right away; the bridge's answer will merge in
+             // (and it is what will mark the conversation as read).
+             self.descendre = true;

@@ -3,6 +3,7 @@
   imports = [
     ./fzf.nix
     ./fish.nix
+    ./herdr.nix
     ./starship.nix
     ./zoxide.nix
     ./eza.nix

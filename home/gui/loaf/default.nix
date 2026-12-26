@@ -29,33 +29,34 @@
       exec ${lib.getExe loaf} --new-window -- "$path"
     '';
   };
-in {
-  home.packages = [
-    loaf
-    pkgs.ffmpegthumbnailer
-    pkgs.poppler-utils
-  ];
+in
+  lib.mkIf ((config.var.hostname or "") != "nixtop") {
+    home.packages = [
+      loaf
+      pkgs.ffmpegthumbnailer
+      pkgs.poppler-utils
+    ];
 
-  # Activate Loaf for browser "Show in folder" even when no window is open.
-  xdg.dataFile."dbus-1/services/org.freedesktop.FileManager1.service".text = ''
-    [D-BUS Service]
-    Name=org.freedesktop.FileManager1
-    Exec=${lib.getExe loaf}
-  '';
+    # Activate Loaf for browser "Show in folder" even when no window is open.
+    xdg.dataFile."dbus-1/services/org.freedesktop.FileManager1.service".text = ''
+      [D-BUS Service]
+      Name=org.freedesktop.FileManager1
+      Exec=${lib.getExe loaf}
+    '';
 
-  xdg.configFile."xdg-desktop-portal-termfilechooser/config".text = ''
-    [filechooser]
-    cmd=${lib.getExe chooser}
-    default_dir=${config.home.homeDirectory}
-    open_mode=suggested
-    save_mode=suggested
-    create_help_file=0
-  '';
+    xdg.configFile."xdg-desktop-portal-termfilechooser/config".text = ''
+      [filechooser]
+      cmd=${lib.getExe chooser}
+      default_dir=${config.home.homeDirectory}
+      open_mode=suggested
+      save_mode=suggested
+      create_help_file=0
+    '';
 
-  home.sessionVariables = {
-    GTK_USE_PORTAL = "1";
-    QT_QPA_PLATFORMTHEME = lib.mkForce "xdgdesktopportal";
-  };
+    home.sessionVariables = {
+      GTK_USE_PORTAL = "1";
+      QT_QPA_PLATFORMTHEME = lib.mkForce "xdgdesktopportal";
+    };
 
-  services.udiskie.settings.program_options.file_manager = lib.getExe loaf;
-}
+    services.udiskie.settings.program_options.file_manager = lib.getExe loaf;
+  }

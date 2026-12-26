@@ -1,0 +1,62 @@
+--- a/cli/template/example/suzuha/overlay/launcher.rs
++++ b/cli/template/example/suzuha/overlay/launcher.rs
+@@ -1,5 +1,6 @@
+ mod results;
+ mod clipboard;
++mod calculator;
+ 
+ use std::cell::{Cell, RefCell};
+ 
+@@ -171,7 +172,7 @@
+             TextInput::new(INPUT)
+                 .size(15.0)
+                 .color(theme.text)
+-                .placeholder(if overlay.clipboard_mode { "Search clipboard history…" } else { "Type > for command palette..." })
++                .placeholder(if overlay.clipboard_mode { "Search clipboard history…" } else { "Search apps, calculate, or type > for commands…" })
+                 .focused()
+                 .on_change(query_changed)
+                 .on_submit(|_| launch_selected()),
+@@ -550,6 +551,13 @@
+     let close = Settings::read().flag("launcher_close_on_launch");
+ 
+     match &entry.kind {
++        Kind::Calculation(value) => {
++            clipboard::copy_text(value.clone());
++            if close {
++                overlay.launcher.hide();
++            }
++        }
++
+         Kind::Clipboard(id) => {
+             let id = id.clone();
+             drop(overlay);
+--- a/cli/template/example/suzuha/overlay/launcher/results.rs
++++ b/cli/template/example/suzuha/overlay/launcher/results.rs
+@@ -11,6 +11,9 @@
+ pub enum Kind {
+     // its place in Apps::list()
+     App(usize),
++
++    // Arithmetic result; selecting it copies the plain number.
++    Calculation(String),
+ 
+     // Stable cliphist ID, never the potentially duplicated preview text.
+     Clipboard(String),
+@@ -73,7 +76,16 @@
+         }
+     }
+ 
+-    apps(&query.trim().to_lowercase())
++    let mut found = apps(&query.trim().to_lowercase());
++    if let Some(value) = super::calculator::calculate(query) {
++        found.insert(0, Entry {
++            name: format!("= {value}"),
++            description: Some(String::from("Calculator · Enter to copy")),
++            glyph: Some("\u{f01ec}"),
++            kind: Kind::Calculation(value),
++        });
++    }
++    found
+ }
+ 
+ // already sorted by name, so only the filter is left

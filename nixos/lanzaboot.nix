@@ -1,11 +1,8 @@
 # Secure Boot via lanzaboote (signed systemd-boot + unified kernel images)
 #
-# One-time setup on the machine (not handled by Nix):
-#   1. sudo sbctl create-keys
-#   2. Reboot into firmware setup, put Secure Boot in "Setup Mode"
-#   3. nixos-rebuild switch (this signs the current generation with the new keys)
-#   4. sudo sbctl enroll-keys --microsoft
-#   5. Reboot, re-enable Secure Boot in firmware
+# One-time setup requires approval before key creation, activation, enrollment,
+# and reboot. Install and verify signed boot files before changing firmware keys.
+# See ../docs/secure-boot.md for the setup and recovery steps.
 {
   pkgs,
   lib,
@@ -24,6 +21,9 @@
     lanzaboote = {
       enable = true;
       pkiBundle = "/var/lib/sbctl";
+      # Keep key creation and firmware enrollment as explicit, approved steps.
+      autoGenerateKeys.enable = false;
+      autoEnrollKeys.enable = false;
     };
 
     tmp.cleanOnBoot = true;
@@ -36,7 +36,6 @@
       "rd.systemd.show_status=false"
       "rd.udev.log_level=3"
       "udev.log_priority=3"
-      "boot.shell_on_fail"
     ];
     consoleLogLevel = 0;
     initrd.verbose = false;
@@ -50,6 +49,9 @@
   };
 
   environment.persistence."/persist".directories = [
-    "/var/lib/sbctl"
+    {
+      directory = "/var/lib/sbctl";
+      mode = "0700";
+    }
   ];
 }

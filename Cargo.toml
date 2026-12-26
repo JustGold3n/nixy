@@ -21,6 +21,10 @@ name = "niri-tools"
 path = "home/system/niri/tools.rs"
 
 [[bin]]
+name = "screenshot-ocr"
+path = "home/system/screenshot-ocr/main.rs"
+
+[[bin]]
 name = "system-notifications"
 path = "home/system/system-notifications/watch.rs"
 

@@ -14,11 +14,15 @@ The process is straight-forward.
 
 ## Keep the layout consistent
 
+See the [configuration map](configuration.md) for entry points and the
+responsibilities of the larger modules.
+
 - Put reusable NixOS modules in `nixos/` and user configuration in the appropriate
   `home/gui/`, `home/tui/`, `home/system/`, or `home/nvf/` directory.
 - Keep application settings, desktop entries, startup services, and persistence
-  together in `home/gui/<application>/default.nix`. Keep the remaining package
-  list in `home/gui/pkgs/` and shared helpers in `home/lib/`.
+  together under `home/gui/<application>/`, using `default.nix` as the entry
+  point. Split larger settings collections and helpers into adjacent files.
+  Keep the remaining package list in `home/gui/pkgs/` and shared helpers in `home/lib/`.
 - Keep each custom package in `nixos/packages/<package>/`, with `default.nix`,
   patches, supporting sources, and regression tests together. Import it from the
   modules that need it.
@@ -82,7 +86,9 @@ cargo test --locked
 ```
 
 `nix flake check` also runs the standalone Nixy argument tests, the offscreen Loaf
-chooser tests, and the portal tests in an isolated D-Bus session. To run those
+chooser tests, and the portal tests in an isolated D-Bus session. It also builds
+Strata's native file chooser portal and FileManager1 service registrations for
+nixtop; the Loaf and termfilechooser checks cover the legacy setup. To run those
 against individual binaries during development:
 
 ```sh

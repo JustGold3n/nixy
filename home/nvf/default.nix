@@ -10,15 +10,7 @@
   programs.nvf = {
     enable = true;
     settings = {
-      imports = [
-        ./options.nix
-        ./languages.nix
-        ./picker.nix
-        ./snacks.nix
-        ./keymaps.nix
-        ./utils.nix
-        ./mini.nix
-      ];
+      imports = import ./modules.nix;
     };
   };
 }

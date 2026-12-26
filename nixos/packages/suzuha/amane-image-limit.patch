@@ -1,0 +1,47 @@
+--- a/src/graphics/image.rs
++++ b/src/graphics/image.rs
+@@ -1,6 +1,9 @@
+ mod shrink;
+ mod soften;
+ mod svg;
++
++#[cfg(test)]
++mod tests;
+
+ use std::any::TypeId;
+ use std::collections::HashMap;
+@@ -103,6 +106,9 @@
+         None => image,
+     };
+
++    // wgpu devices and Vello's image atlas default to an 8192-pixel limit.
++    let image = shrink::to_fit(image, 8192);
++
+     // blurred after shrinking, where there are far fewer pixels to average
+     let image = soften::soften(image, *blur);
+
+--- a/src/graphics/image/shrink.rs
++++ b/src/graphics/image/shrink.rs
+@@ -20,6 +20,22 @@
+     let new_width = ((image.width as f32 * scale).ceil() as u32).max(1);
+     let new_height = ((image.height as f32 * scale).ceil() as u32).max(1);
+
++    resize(image, new_width, new_height)
++}
++
++pub fn to_fit(image: Bitmap, limit: u32) -> Bitmap {
++    let longest = image.width.max(image.height);
++    if longest <= limit {
++        return image;
++    }
++
++    let scaled = |side: u32| (u64::from(side) * u64::from(limit) / u64::from(longest)).max(1) as u32;
++    let width = scaled(image.width);
++    let height = scaled(image.height);
++    resize(image, width, height)
++}
++
++fn resize(image: Bitmap, new_width: u32, new_height: u32) -> Bitmap {
+     let mut pixels = Vec::with_capacity((new_width * new_height * 4) as usize);
+
+     for y in 0..new_height {

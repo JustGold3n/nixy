@@ -1,0 +1,24 @@
+diff --git a/serveur/main.go b/serveur/main.go
+--- a/serveur/main.go
++++ b/serveur/main.go
+@@ -57,6 +57,7 @@ func main() {
+ 	services := flag.String("services", servicesParDefaut(),
+ 		"services à servir, séparés par des virgules (whatsapp, signal, x, telegram, bluesky, discord, reddit, linkedin, slack, groupme, irc, matrix, mastodon, xmpp, zulip, snapchat : omis sans leur binaire ; imessage : macOS seulement, jamais par défaut ; defaut : ceux par défaut, p. ex. defaut,imessage)")
+ 	binDir := flag.String("bin", "", "dossier des ponts (défaut : à côté de jasette-serveur)")
++	localClient := flag.Bool("local-client", false, "configure the desktop for this local server")
+ 	jumeler := flag.Bool("jumeler", false, "afficher un code de jumelage valable 10 minutes")
+ 	appareils := flag.Bool("appareils", false, "lister les appareils jumelés")
+ 	revoquerNom := flag.String("revoquer", "", "révoquer l'appareil de ce nom")
+@@ -108,6 +109,12 @@ func main() {
+ 		os.Exit(cmdMCP(*mcpAction, *mcpPort))
+ 	case *funnelAction != "":
+ 		os.Exit(cmdFunnel(*funnelAction, *port))
++	case *localClient:
++		if err := configurerClientLocal(); err != nil {
++			logf("local client: %v", err)
++			os.Exit(1)
++		}
++		return
+ 	case *jumeler:
+ 		os.Exit(cmdJumeler())
+ 	case *appareils:

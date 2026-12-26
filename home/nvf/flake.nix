@@ -14,15 +14,7 @@
   }: let
     systems = ["x86_64-linux" "aarch64-linux" "aarch64-darwin" "x86_64-darwin"];
     forAllSystems = f: nixpkgs.lib.genAttrs systems f;
-    modules = [
-      ./options.nix
-      ./languages.nix
-      ./picker.nix
-      ./snacks.nix
-      ./keymaps.nix
-      ./utils.nix
-      ./mini.nix
-    ];
+    modules = import ./modules.nix;
   in {
     packages = forAllSystems (system: let
       pkgs = nixpkgs.legacyPackages.${system};
@@ -45,7 +37,7 @@
     homeManagerModules = rec {
       nvim = {
         imports = [
-          nvf.homeManagerModules.default
+          nvf.homeModules.default
           ./default.nix
         ];
       };

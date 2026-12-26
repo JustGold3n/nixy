@@ -1,0 +1,55 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -15444,6 +15444,25 @@
+         "Aucune photo trouvée" => "No photo found",
+         "Aucun résultat" => "No results",
+         "Aujourd'hui" => "Today",
++        "lundi" => "Monday",
++        "mardi" => "Tuesday",
++        "mercredi" => "Wednesday",
++        "jeudi" => "Thursday",
++        "vendredi" => "Friday",
++        "samedi" => "Saturday",
++        "dimanche" => "Sunday",
++        "janv." => "Jan",
++        "févr." => "Feb",
++        "mars" => "Mar",
++        "avr." => "Apr",
++        "mai" => "May",
++        "juin" => "Jun",
++        "juil." => "Jul",
++        "août" => "Aug",
++        "sept." => "Sep",
++        "oct." => "Oct",
++        "nov." => "Nov",
++        "déc." => "Dec",
+         "Avatar de Facebook" => "Facebook avatar",
+         "Avatar de Google Messages" => "Google Messages avatar",
+         "Bientôt disponible" => "Coming soon",
+@@ -16002,13 +16021,13 @@
+             return crate::t("Hier").into();
+         }
+         if (aujourdhui - t.date_naive()).num_days() < 7 {
+-            return JOURS[t.weekday().num_days_from_monday() as usize][..3].to_string();
++            return crate::t(JOURS[t.weekday().num_days_from_monday() as usize])[..3].to_string();
+         }
+         // A year other than the current one: the date also carries the year.
+         if t.year() != aujourdhui.year() {
+-            return format!("{} {} {}", t.day(), MOIS[t.month0() as usize], t.year());
+-        }
+-        return format!("{} {}", t.day(), MOIS[t.month0() as usize]);
++            return format!("{} {} {}", t.day(), crate::t(MOIS[t.month0() as usize]), t.year());
++        }
++        return format!("{} {}", t.day(), crate::t(MOIS[t.month0() as usize]));
+     }
+     t.format("%H:%M").to_string()
+ }
+@@ -16024,7 +16043,7 @@
+     if aujourdhui.pred_opt() == Some(d) {
+         return crate::t("Hier").into();
+     }
+-    format!("{} {} {} {}", JOURS[t.weekday().num_days_from_monday() as usize], d.day(), MOIS[d.month0() as usize], d.year())
++    format!("{} {} {} {}", crate::t(JOURS[t.weekday().num_days_from_monday() as usize]), d.day(), crate::t(MOIS[d.month0() as usize]), d.year())
+ }
+ 
+ fn statut(s: &str) -> &'static str {

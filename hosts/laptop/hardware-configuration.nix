@@ -45,4 +45,7 @@
 
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
   hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
+  # Raptor Lake uses the modern media driver; omit legacy Intel VA-API/OpenCL.
+  hardware.intelgpu.vaapiDriver = "intel-media-driver";
+  services.xserver.videoDrivers = ["modesetting"];
 }

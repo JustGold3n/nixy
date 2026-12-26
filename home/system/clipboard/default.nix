@@ -1,9 +1,12 @@
 # Clipboard history: cliphist excludes entries marked sensitive by the source.
 {
+  config,
+  lib,
   pkgs,
   scripts,
   ...
 }: let
+  isNixtop = (config.var.hostname or "") == "nixtop";
   tofiMenu = "${pkgs.tofi}/bin/tofi --horizontal false --anchor center --width 700 --height 500 --margin-top 0 --margin-left 0 --margin-right 0 --num-results 10";
 in {
   scripts.clipboard-menu = pkgs.writeShellScriptBin "clipboard-menu" ''
@@ -15,7 +18,7 @@ in {
       | ${pkgs.wl-clipboard}/bin/wl-copy
   '';
 
-  home.packages = [pkgs.wl-clipboard scripts.clipboard-menu];
+  home.packages = [pkgs.wl-clipboard] ++ lib.optional (!isNixtop) scripts.clipboard-menu;
 
   services.cliphist = {
     enable = true;
@@ -41,7 +44,7 @@ in {
     Install.WantedBy = ["graphical-session.target"];
   };
 
-  xdg.desktopEntries = {
+  xdg.desktopEntries = lib.mkIf (!isNixtop) {
     clipboard-menu = {
       name = "Clipboard History";
       exec = "${scripts.clipboard-menu}/bin/clipboard-menu";

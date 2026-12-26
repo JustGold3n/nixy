@@ -25,7 +25,7 @@
       email = "marek@pavlicek.eu";
     };
 
-    autoUpgrade = false;
+    autoUpgrade = true;
     autoGarbageCollector = true;
     impermanenceEnabled = true;
   };

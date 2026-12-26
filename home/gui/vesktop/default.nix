@@ -33,6 +33,14 @@
     ${pkgs.coreutils}/bin/mv "$temporary" "$settings"
     trap - EXIT
   '';
+  startVesktop = pkgs.writeShellScript "vesktop-start" ''
+    set -e
+
+    # Discord can fail to load while the login network is still connecting.
+    ${lib.getExe' pkgs.networkmanager "nm-online"} --quiet --timeout=30
+    ${configureVesktop}
+    exec ${lib.getExe pkgs.vesktop} --start-minimized
+  '';
 in {
   home.packages = [pkgs.vesktop];
 
@@ -65,8 +73,8 @@ in {
     };
     Service = {
       Type = "exec";
-      ExecStartPre = lib.optional useNiri "${waitForTray}" ++ ["${configureVesktop}"];
-      ExecStart = "${lib.getExe pkgs.vesktop} --start-minimized";
+      ExecStartPre = lib.optional useNiri "${waitForTray}";
+      ExecStart = "${startVesktop}";
       Restart = "on-failure";
       RestartSec = 5;
     };

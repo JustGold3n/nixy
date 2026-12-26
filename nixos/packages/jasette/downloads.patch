@@ -1,0 +1,101 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -23,6 +23,8 @@
+ mod wallpaper;
+ mod media;
+ mod editing;
++mod downloads;
++mod downloads_ui;
+ mod apercu;
+ mod resume;
+ mod cache;
+@@ -3011,6 +3013,7 @@
+     apercus_en_cours: HashSet<String>,
+     apercus_echecs: HashMap<String, (u8, Instant)>,
+     // Attachments: downloaded (id → file), requested, failed, to open as soon as they arrive.
++    downloads: downloads::Downloads,
+     medias: HashMap<String, PathBuf>,
+     demandes: HashSet<String>,
+     echecs: HashSet<String>,
+@@ -3987,6 +3990,7 @@
+                 let mut activer = false;
+                 let ok = this
+                     .update(cx, |this, cx| {
++                        this.lancer_telechargements(cx);
+                         // The recording timer and playback move along.
+                         let mut change = this.vocal.is_some() || this.lecture.is_some();
+                         if rafraichir_verre() && theme() == Theme::Verre {
+@@ -4303,6 +4307,7 @@
+             travaux_apercus: Arc::new(apercu::Travaux::default()),
+             apercus_en_cours: HashSet::new(),
+             apercus_echecs: HashMap::new(),
++            downloads: downloads::Downloads::default(),
+             medias: cache.medias,
+             demandes: HashSet::new(),
+             echecs: HashSet::new(),
+@@ -5686,6 +5691,7 @@
+ 
+     /// A line from the bridge.
+     fn nouvelle(&mut self, v: Value) {
++        if v["ev"] == "media" { self.recevoir_telechargement(&v); }
+         let ev = v.get("ev").and_then(Value::as_str).unwrap_or_default();
+         match ev {
+             "state" => {
+@@ -6632,6 +6638,7 @@
+                                 .child(icone(if video { "play" } else { "image" }, 28., th().texte_pale))
+                                 .into_any_element(),
+                         })
++                        .child(self.bouton_telecharger(p, cx))
+                         .child(div().absolute().right(px(6.)).bottom(px(6.)).child(logo(service_de(&m.conv), 18.))),
+                 );
+             }
+@@ -8791,6 +8798,7 @@
+                         .child(taille(p.size)),
+                 )
+             })
++            .child(self.bouton_telecharger(p, cx))
+             .into_any_element()
+     }
+ 
+@@ -8807,6 +8815,7 @@
+             let r_image = if th().live { 6. } else { 18. };
+             let cadre = div()
+                 .id(id)
++                .relative()
+                 .w(px(w))
+                 .h(px(h))
+                 .rounded(rayon(r_image))
+@@ -8838,6 +8847,7 @@
+                             cx.notify();
+                         }))
+                         .child(img(chemin).size_full().rounded(rayon(if th().live { 4. } else { 18. })).object_fit(ObjectFit::Cover))
++                        .child(self.bouton_telecharger(p, cx))
+                         .into_any_element()
+                 }
+                 None => {
+@@ -8853,6 +8863,7 @@
+                             }))
+                         })
+                         .child(if echec { t("Image indisponible · réessayer") } else { t("Chargement de l'image…") })
++                        .child(self.bouton_telecharger(p, cx))
+                         .into_any_element()
+                 }
+             };
+@@ -14470,6 +14481,9 @@
+         .children(self.modale_transfert_vue(cx))
+         .children(self.confirmation_transfert())
+         .when_some(self.apercu.clone(), |d, chemin| {
++            let piece = self.messages.values().flatten().flat_map(|m| m.attachments.iter())
++                .find(|p| self.originaux.get(&p.media_id) == Some(&chemin) || self.medias.get(&p.media_id) == Some(&chemin))
++                .cloned();
+             d.child(
+                 div()
+                     .id("apercu")
+@@ -14490,6 +14504,7 @@
+                         cx.notify();
+                     }))
+                     .child(img(chemin).size_full().object_fit(ObjectFit::Contain))
++                    .when_some(piece, |d, piece| d.child(self.bouton_telecharger(&piece, cx).top(px(12.)).right(px(54.))))
+                     .child(Self::bouton_icone("fermer-apercu", "x", false)
+                         .absolute().top(px(12.)).right(px(12.))
+                         .on_click(cx.listener(|this, _, _, cx| {

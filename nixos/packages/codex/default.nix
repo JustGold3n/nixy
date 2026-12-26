@@ -1,7 +1,7 @@
 {
+  inputs,
   lib,
   stdenvNoCC,
-  fetchurl,
   autoPatchelfHook,
   installShellFiles,
   jq,
@@ -9,15 +9,11 @@
 }:
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = "codex";
-  version = "0.167.0";
+  version = (builtins.fromJSON (builtins.readFile "${inputs.codex}/codex-package.json")).version;
 
   # The source build exceeds nixtop's RAM even with one compiler job.
   # Keep the complete upstream bundle, including sandbox and voice helpers.
-  src = fetchurl {
-    url = "https://github.com/openai/codex/releases/download/rust-v${finalAttrs.version}/codex-package-x86_64-unknown-linux-musl.tar.zst";
-    hash = "sha256-n2e4hoixQ1kH4hSIWI/yAR/f8n5YLS05XohVv1Z6jP8=";
-  };
-  sourceRoot = ".";
+  src = inputs.codex;
   nativeBuildInputs = [autoPatchelfHook installShellFiles jq zstd];
   dontBuild = true;
   dontStrip = true;

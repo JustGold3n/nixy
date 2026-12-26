@@ -6,8 +6,10 @@
   pkgs,
   lib,
   ...
-}: {
+}:
+lib.mkIf ((config.var.hostname or "") != "nixtop") {
   home.packages = [pkgs-unstable.myx];
+  programs.fish.shellAliases.spt = "myx";
 
   home.persistence."/persist" = lib.mkIf (config.var.impermanenceEnabled or false) {
     directories = [".config/myx"];

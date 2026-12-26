@@ -1,0 +1,142 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -85,7 +85,7 @@
+     hsla, img, linear_color_stop, linear_gradient, point, prelude::FluentBuilder, px, rgb, rgba, size, svg,
+ };
+ use gpui_component::Root;
+-use gpui_component::input::{Input, InputEvent, InputState};
++use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+ use serde::{Deserialize, Serialize};
+ use serde_json::{Value, json};
+ 
+@@ -2828,7 +2828,7 @@
+     heberge_cle: Entity<InputState>,
+     filtre: String,
+     // The thread
+-    saisie: Entity<InputState>,
++    saisie: Entity<TextareaState>,
+     defile: ScrollHandle,
+     /// The conversation list scroll (the top fade only appears once scrolled).
+     defil_liste: ScrollHandle,
+@@ -3626,7 +3626,22 @@
+ 
+ impl Jasette {
+     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+-        let saisie = cx.new(|cx| InputState::new(window, cx).placeholder("Message"));
++        let saisie = cx.new(|cx| {
++            TextareaState::new(window, cx)
++                .placeholder("Message")
++                .soft_wrap(true)
++                .auto_grow(1, 6)
++                .submit_on_enter(true)
++        });
++        // Keep the history and emoji picker above the growing draft field.
++        let mut hauteur_saisie = px(0.);
++        cx.observe(&saisie, move |_, state, cx| {
++            let hauteur = state.read(cx).input_bounds().size.height;
++            if hauteur != hauteur_saisie {
++                hauteur_saisie = hauteur;
++                cx.notify();
++            }
++        }).detach();
+         cx.subscribe_in(&saisie, window, |this, _state, ev: &InputEvent, window, cx| {
+             if let InputEvent::PressEnter { shift: false, .. } = ev {
+                 this.envoyer(window, cx);
+@@ -8863,6 +8878,10 @@
+             self.descendre_doux = false;
+             self.descendre_doucement(cx);
+         }
++        // Preserve the bottom position when the growing composer changes the inset.
++        if self.defile.offset().y + self.defile.max_offset().y <= px(2.) {
++            self.defile.scroll_to_bottom();
++        }
+         div()
+             .id("fil")
+             .size_full()
+@@ -8912,7 +8931,7 @@
+             .gap(px(4.))
+             .px(px(22.))
+             .pt(px(HAUT_ENTETE + 14. - MARGE_FIL))
+-            .pb(px(HAUT_COMPOSEUR + 10. - MARGE_FIL))
++            .pb(px(self.haut_composeur(cx) + 10. - MARGE_FIL))
+             // Live and Sirène: the history is a frame of its own, nothing floats over it.
+             .when(ligne_retro, |d| d.px(px(14.)).pt(px(8.)).pb(px(12.)).gap(px(2.)))
+             .when(flou, |d| d.text_color(invisible));
+@@ -10282,6 +10301,13 @@
+             .into_any_element()
+     }
+ 
++    fn haut_composeur(&self, cx: &App) -> f32 {
++        if self.vocal.is_some() {
++            return HAUT_COMPOSEUR;
++        }
++        HAUT_COMPOSEUR + (f32::from(self.saisie.read(cx).input_bounds().size.height) + 8. - 44.).max(0.)
++    }
++
+     fn composeur_simple(&self, conv: Option<&Conv>, cx: &mut Context<Self>) -> AnyElement {
+         if conv.is_some_and(|c| c.read_only) {
+             return div()
+@@ -10326,7 +10352,7 @@
+                 // copied files: they go out as attachments; text
+                 // pastes into the input as before.
+                 let vue = cx.entity().downgrade();
+-                let saisie = Input::new(&self.saisie).appearance(false).on_paste(move |item, _, cx| {
++                let saisie = Textarea::new(&self.saisie).appearance(false).on_paste(move |item, _, cx| {
+                     vue.update(cx, |this, cx| this.coller_pieces(item, cx)).unwrap_or(false)
+                 });
+                 self.capter_collage(div().flex_1().min_w(px(0.)), cx).child(saisie).into_any_element()
+@@ -10343,12 +10369,13 @@
+             .gap(px(10.))
+             .child(Self::bouton_rond("joindre", "plus", false).on_click(cx.listener(|this, _, _, cx| this.joindre(cx))))
+             .child(
+-                verre(0.88, 999.)
++                verre(0.88, 22.)
+                     .shadow(ombre_flottante())
+                     .when(th().sombre, |d| d.bg(th().surface))
+                     .flex_1()
+                     .min_w(px(0.))
+-                    .h(px(44.))
++                    .min_h(px(44.))
++                    .py(px(4.))
+                     .flex()
+                     .flex_row()
+                     .items_center()
+@@ -10868,7 +10895,7 @@
+                 d.child(div().absolute().top(px(3.)).left(px(3.)).right(px(3.)).bottom(px(3.)).border_1().border_color(c(EGA_GRIS_CLAIR)))
+             })
+             .when(self.emojis_ouverts, |d| {
+-                d.child(div().absolute().right(px(70.)).bottom(px(HAUT_COMPOSEUR + 4.)).child(self.panneau_emojis(cx)))
++                d.child(div().absolute().right(px(70.)).bottom(px(self.haut_composeur(cx) + 4.)).child(self.panneau_emojis(cx)))
+             })
+             .when(self.fil_cherche_ouvert && choisie.is_some(), |d| {
+                 d.child(div().absolute().right(px(16.)).left(px(16.)).top(px(HAUT_ENTETE - 2.)).flex().flex_row().justify_end().child(self.barre_recherche_fil(cx)))
+--- a/src/retro.rs
++++ b/src/retro.rs
+@@ -1031,9 +1031,9 @@
+             }
+             None => {
+                 let vue = cx.entity().downgrade();
+-                self.capter_collage(div().size_full(), cx)
++                self.capter_collage(div().w_full(), cx)
+                     .child(
+-                        Input::new(&self.saisie)
++                        Textarea::new(&self.saisie)
+                             .appearance(false)
+                             .on_paste(move |item, _, cx| vue.update(cx, |this, cx| this.coller_pieces(item, cx)).unwrap_or(false)),
+                     )
+@@ -1048,13 +1048,13 @@
+                     .flex()
+                     .flex_row()
+                     .gap(px(10.))
+-                    .h(px(58.))
++                    .min_h(px(58.))
+                     .child(zone.rounded(px(6.)).border_1().border_color(c(0x8fb4e2)))
+                     .child(envoi),
+             )
+         } else {
+             bas.child(outils)
+-                .child(div().h(px(64.)).flex().flex_row().child(zone.p(px(6.)).shadow(relief(true))))
++                .child(div().min_h(px(64.)).flex().flex_row().child(zone.p(px(6.)).shadow(relief(true))))
+                 .child(div().flex().flex_row().justify_end().child(envoi))
+         }
+     }

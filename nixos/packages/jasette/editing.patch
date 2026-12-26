@@ -1,0 +1,316 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -22,6 +22,7 @@
+ #![cfg_attr(target_os = "macos", allow(unreachable_code))]
+ mod wallpaper;
+ mod media;
++mod editing;
+ mod apercu;
+ mod resume;
+ mod cache;
+@@ -4572,6 +4573,16 @@
+ 
+     /// Events from a Meta bridge (ids already prefixed).
+     fn nouvelle_meta(&mut self, svc: Service, v: Value) {
++        if v["ev"] == "error" && v["where"] == "edit" {
++            if let Some(edit) = self.ouverts.edition.as_mut() {
++                if service_de(&edit.conv) == svc {
++                    let conv = v["conv"].as_str().unwrap_or_default();
++                    let id = v["id"].as_str().unwrap_or_default();
++                    let id = if id.is_empty() || id.starts_with(svc.prefixe()) { id.to_string() } else { format!("{}{id}", svc.prefixe()) };
++                    edit.rejeter(conv, &id);
++                }
++            }
++        }
+         // Snapchat: its stop states and bilingual texts (src/snapchat.rs).
+         let v = if svc == Service::Snapchat {
+             match self.snap_evenement(v) {
+@@ -5918,6 +5929,10 @@
+             }
+             "message" => {
+                 if let Ok(m) = serde_json::from_value::<Msg>(v["item"].clone()) {
++                    if let Some(edit) = self.ouverts.edition.as_mut() {
++                        let texte = citation::separer(&m.text).map_or(m.text.as_str(), |(_, texte)| texte);
++                        edit.recevoir(&m.conv, &m.id, texte, m.edited);
++                    }
+                     let ouverte = self.choisie.as_deref() == Some(m.conv.as_str());
+                     let liste = self.messages.entry(m.conv.clone()).or_default();
+                     let nouveau;
+@@ -6398,7 +6413,6 @@
+         }
+         // Editing one of my messages (src/ouverts.rs): `edit`, not `send`.
+         if self.envoyer_edition(&texte) {
+-            self.saisie.update(cx, |s, cx| s.set_value("", window, cx));
+             cx.notify();
+             return;
+         }
+@@ -14294,8 +14308,16 @@
+         if window.focused(cx).is_none() {
+             window.focus(&self.focus_page, cx);
+         }
++        self.terminer_edition(window, cx);
+         let page = div()
+             .track_focus(&self.focus_page)
++            .capture_action(cx.listener(|this, _: &gpui_base::input::MoveUp, window, cx| {
++                let focus = gpui::Focusable::focus_handle(this.saisie.read(cx), cx);
++                if focus.is_focused(window) && this.editer_dernier_message(window, cx) {
++                    cx.stop_propagation();
++                    cx.notify();
++                }
++            }))
+             // Ctrl+F: search in the open conversation; Esc: close.
+             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                 let k = &ev.keystroke;
+@@ -14347,6 +14369,10 @@
+                         cx.notify();
+                     } else if this.fil_cherche_ouvert {
+                         this.fermer_recherche_fil(window, cx);
++                        cx.stop_propagation();
++                        cx.notify();
++                    } else if this.ouverts.edition.is_some() {
++                        this.annuler_edition(window, cx);
+                         cx.stop_propagation();
+                         cx.notify();
+                     } else if this.options.reponse.take().is_some() {
+--- a/src/ouverts.rs
++++ b/src/ouverts.rs
+@@ -43,7 +43,7 @@
+ 
+     /// Can I edit my messages (`edit`)?
+     pub(super) fn modifiable(self) -> bool {
+-        matches!(self, Service::Slack | Service::Matrix | Service::Mastodon | Service::Xmpp | Service::Zulip)
++        matches!(self, Service::Slack | Service::Matrix | Service::Mastodon | Service::Xmpp | Service::Zulip | Service::WhatsApp | Service::Signal | Service::Telegram | Service::Messenger | Service::Instagram | Service::Discord)
+     }
+ 
+     /// Can I remove my messages (`retirer`)? IRC: when the server has
+@@ -63,6 +63,7 @@
+     /// The commands these bridges refuse anyway: not sent.
+     pub(super) fn ouvert_accepte(self, cmd: &str) -> bool {
+         match cmd {
++            "edit" => return self.modifiable(),
+             "chercher_salons" | "serveurs_salons" => return self.recherche_salons(),
+             "rejoindre_salon" => return self.annuaire(),
+             "quitter_salon" => return self.salons_quittables(),
+@@ -179,7 +180,8 @@
+     pub dec_cle: Entity<InputState>,
+     pub seq: u64,
+     /// The message being edited: (conversation, message id).
+-    pub edition: Option<(String, String)>,
++    pub edition: Option<crate::editing::Edition>,
++    pub edition_brouillon: String,
+     /// A conversation waiting for « Quitter le salon » confirmation.
+     pub quitter: Option<String>,
+ }
+@@ -231,6 +233,7 @@
+             dec_cle: champ(tr("Mot de passe du salon", "Channel password"), true),
+             seq: 0,
+             edition: None,
++            edition_brouillon: String::new(),
+             quitter: None,
+         };
+         // The search: 400 ms after the last key; Enter right away.
+@@ -340,6 +343,20 @@
+ /// Removes this service's prefix from an id put there by `prefixer_meta`.
+ fn sans_prefixe(svc: Service, id: &str) -> String {
+     id.strip_prefix(svc.prefixe()).unwrap_or(id).to_string()
++}
++
++impl Msg {
++    fn modifiable(&self) -> bool {
++        let svc = service_de(&self.conv);
++        svc.modifiable()
++            && self.from_me
++            && self.id != self.tmp_id
++            && !matches!(coche(&self.status), Some(Coche::Envoi | Coche::Echec))
++            && self.kind != "admin"
++            && self.system.is_empty()
++            && !self.text.is_empty()
++            && (svc.ouvert() || self.attachments.is_empty())
++    }
+ }
+ 
+ impl Jasette {
+@@ -1729,12 +1746,35 @@
+ 
+     // ---- Edit and remove my messages ----
+ 
++    pub(crate) fn editer_dernier_message(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
++        if self.ouverts.edition.is_some() || self.options.reponse.is_some() || self.vocal.is_some()
++            || self.section.is_some() || self.galerie.is_some() || self.superposition_ouverte()
++            || !self.saisie.read(cx).value().is_empty()
++        {
++            return false;
++        }
++        let Some(conv) = self.choisie.as_deref() else { return false };
++        if self.conv(conv).is_some_and(|c| c.read_only) {
++            return false;
++        }
++        let Some(message) = self.messages.get(conv)
++            .and_then(|messages| messages.iter().filter(|m| m.modifiable()).max_by_key(|m| m.time))
++        else { return false };
++        let id = message.id.clone();
++        self.commencer_edition(&id, window, cx);
++        true
++    }
++
+     /// « Modifier »: the text goes to the composer; sending sends `edit`.
+     pub(crate) fn commencer_edition(&mut self, msg: &str, window: &mut Window, cx: &mut Context<Self>) {
+         let Some(conv) = self.choisie.clone() else { return };
+         let Some(m) = self.messages.get(&conv).and_then(|l| l.iter().find(|m| m.id == msg)) else { return };
+-        let texte = m.text.clone();
+-        self.ouverts.edition = Some((conv, msg.to_string()));
++        if !m.modifiable() { return; }
++        let texte = self.texte_sans_citation(m);
++        if self.ouverts.edition.is_none() {
++            self.ouverts.edition_brouillon = self.saisie.read(cx).value().to_string();
++        }
++        self.ouverts.edition = Some(crate::editing::Edition::new(conv, msg.to_string()));
+         self.barre_reactions = None;
+         self.options.menu = None;
+         self.options.reponse = None;
+@@ -1742,22 +1782,43 @@
+         self.saisie.update(cx, |s, cx| s.focus(window, cx));
+     }
+ 
+-    /// Sending while editing: `edit` (shown right away, the bridge confirms).
+-    /// True if it was an edit.
++    /// Keep the draft and original message until the platform confirms the edit.
+     pub(crate) fn envoyer_edition(&mut self, texte: &str) -> bool {
+-        let Some((conv, id)) = self.ouverts.edition.take() else { return false };
+-        if self.choisie.as_deref() != Some(conv.as_str()) {
+-            return false;
+-        }
+-        if let Some(m) = self.messages.get_mut(&conv).and_then(|l| l.iter_mut().find(|m| m.id == id)) {
+-            if m.text == texte {
+-                return true;
+-            }
+-            m.text = texte.to_string();
+-            m.edited = true;
+-        }
++        let identique = self.ouverts.edition.as_ref()
++            .and_then(|edit| self.messages.get(&edit.conv)?.iter().find(|m| m.id == edit.id))
++            .is_some_and(|m| self.texte_sans_citation(m) == texte);
++        let Some(edit) = self.ouverts.edition.as_mut() else { return false };
++        if self.choisie.as_deref() != Some(edit.conv.as_str()) {
++            self.erreur = Some(tr("Revenez au message en cours de modification ou annulez.", "Return to the message being edited or cancel the edit.").into());
++            return true;
++        }
++        if edit.attente.is_some() { return true; }
++        let conv = edit.conv.clone();
++        let id = edit.id.clone();
++        edit.attente = Some(texte.to_string());
++        if identique { edit.confirme = true; return true; }
+         self.commande(json!({"cmd": "edit", "conv": conv, "id": id, "text": texte}));
+         true
++    }
++
++    pub(crate) fn annuler_edition(&mut self, window: &mut Window, cx: &mut Context<Self>) {
++        self.ouverts.edition = None;
++        let brouillon = std::mem::take(&mut self.ouverts.edition_brouillon);
++        self.saisie.update(cx, |s, cx| s.set_value(brouillon, window, cx));
++    }
++
++    pub(crate) fn terminer_edition(&mut self, window: &mut Window, cx: &mut Context<Self>) {
++        if let Some(edit) = self.ouverts.edition.as_mut() {
++            if edit.confirme {
++                // A draft changed while the request was in flight remains editable.
++                if edit.attente.as_deref() == Some(self.saisie.read(cx).value().trim()) {
++                    self.annuler_edition(window, cx);
++                } else {
++                    edit.attente = None;
++                    edit.confirme = false;
++                }
++            }
++        }
+     }
+ 
+     pub(crate) fn retirer_message(&mut self, msg: &str) {
+@@ -1769,10 +1830,7 @@
+ 
+     /// The bar above the composer while editing.
+     pub(crate) fn bandeau_edition(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+-        let (conv, _) = self.ouverts.edition.as_ref()?;
+-        if self.choisie.as_deref() != Some(conv.as_str()) {
+-            return None;
+-        }
++        let edition = self.ouverts.edition.as_ref()?;
+         Some(
+             div()
+                 .flex()
+@@ -1782,7 +1840,7 @@
+                 .px(px(14.))
+                 .pb(px(6.))
+                 .child(icone("pencil", 14., th().accent))
+-                .child(div().flex_1().text_size(px(13.)).text_color(th().texte).child(tr("Modification du message", "Editing message")))
++                .child(div().flex_1().text_size(px(13.)).text_color(th().texte).child(if edition.attente.is_some() { tr("Enregistrement…", "Saving…") } else { tr("Modification du message", "Editing message") }))
+                 .child(
+                     div()
+                         .id("edition-annuler")
+@@ -1792,8 +1850,7 @@
+                         .hover(|s| s.opacity(0.7))
+                         .child(tr("Annuler", "Cancel"))
+                         .on_click(cx.listener(|this, _, window, cx| {
+-                            this.ouverts.edition = None;
+-                            this.saisie.update(cx, |s, cx| s.set_value("", window, cx));
++                            this.annuler_edition(window, cx);
+                             cx.notify();
+                         })),
+                 )
+@@ -1804,12 +1861,12 @@
+     /// « Modifier » / « Retirer » in a message's options menu (my messages, where supported).
+     pub(crate) fn actions_message(&self, m: &Msg, cx: &mut Context<Self>) -> Vec<AnyElement> {
+         let svc = service_de(&m.conv);
+-        if !m.from_me || m.id == m.tmp_id || !m.system.is_empty() || !svc.ouvert() {
++        if !m.from_me || m.id == m.tmp_id || !m.system.is_empty() {
+             return Vec::new();
+         }
+         let bouton = crate::options::ligne_menu;
+         let mut l = Vec::new();
+-        if svc.modifiable() && !m.text.is_empty() {
++        if m.modifiable() {
+             let id = m.id.clone();
+             l.push(
+                 bouton(format!("modifier-{}", m.id), "pencil", tr("Modifier", "Edit"), th().texte)
+@@ -1852,7 +1909,7 @@
+         assert!(Service::WhatsApp.ouvert_accepte("rejoindre_salon") && !Service::WhatsApp.ouvert_accepte("chercher_salons"));
+         assert!(!Service::WhatsApp.ouvert_accepte("quitter_salon") && !Service::Discord.ouvert_accepte("rejoindre_salon"));
+         assert!(!Service::Mastodon.ouvert_accepte("chercher_salons") && Service::Irc.ouvert_accepte("chercher_salons"));
+-        assert!(!Service::Discord.ouvert_accepte("edit") && !Service::IMessage.ouvert_accepte("retirer"));
++        assert!(Service::Discord.ouvert_accepte("edit") && !Service::IMessage.ouvert_accepte("retirer"));
+         assert!(Service::Mastodon.ouvert_accepte("delete") && !Service::Zulip.ouvert_accepte("delete"));
+         assert_eq!(Service::GroupMe.reactions_permises(), Some(&["❤️"][..]));
+         assert!(Service::Telegram.reactions_permises().is_none());
+--- a/src/options.rs
++++ b/src/options.rs
+@@ -128,7 +128,7 @@
+     }
+ 
+     /// The text of a message, without its quote, for a reply or a forward.
+-    fn texte_sans_citation(&self, m: &Msg) -> String {
++    pub(crate) fn texte_sans_citation(&self, m: &Msg) -> String {
+         let brut = self.texte_original(m);
+         match citation::separer(&brut) {
+             Some((_, reste)) => reste.trim().to_string(),
+@@ -349,8 +349,8 @@
+             self.conv(&conv).map(|c| self.nom_affiche(c)).unwrap_or_default()
+         };
+         // A reply replaces an edit in progress.
+-        if self.ouverts.edition.take().is_some() {
+-            self.saisie.update(cx, |s, cx| s.set_value("", window, cx));
++        if self.ouverts.edition.is_some() {
++            self.annuler_edition(window, cx);
+         }
+         self.options.reponse = Some(Reponse { conv, id: m.id.clone(), nom, texte });
+         self.saisie.update(cx, |s, cx| s.focus(window, cx));
+--- a/src/retro.rs
++++ b/src/retro.rs
+@@ -946,7 +946,8 @@
+     /// The toolbar (emoji, file, voice, quick emoji) and the framed writing area.
+     fn composeur_retro(&self, conv: Option<&Conv>, cx: &mut Context<Self>) -> Div {
+         let live = th().live;
+-        let bas = div().flex_none().flex().flex_col();
++        let bandeau = self.bandeau_edition(cx).or_else(|| self.bandeau_reponse(cx));
++        let bas = div().flex_none().flex().flex_col().children(bandeau);
+         let bas = if live {
+             bas.gap(px(8.))
+                 .px(px(18.))

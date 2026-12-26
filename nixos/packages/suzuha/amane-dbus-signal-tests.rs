@@ -10,6 +10,8 @@ fn property_bursts_do_not_block_shared_bus_calls() {
     // service taking a snapshot while wake-up signals arrive in a burst.
     let bus = Bus::session();
     let changes = bus.property_changes("/org/nixy/Watched");
+    let battery_panel = bus.property_changes("/org/nixy/Watched");
+    let _network = bus.property_changes("/org/nixy/Network");
     let emitter = zbus::blocking::Connection::session().unwrap();
     for _ in 0..256 {
         emitter
@@ -46,4 +48,5 @@ fn property_bursts_do_not_block_shared_bus_calls() {
     });
     assert_eq!(reply.recv_timeout(Duration::from_secs(3)), Ok(true));
     assert_eq!(changes.recv_timeout(Duration::from_secs(3)), Ok(()));
+    assert_eq!(battery_panel.recv_timeout(Duration::from_secs(3)), Ok(()));
 }
