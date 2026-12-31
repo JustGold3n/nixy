@@ -6,7 +6,8 @@
 
   inputs = {
     amane = {
-      url = "github:MystiaFin/amane";
+      # Suzuha's local patches target this Amane revision.
+      url = "github:MystiaFin/amane/0f4092a49227ccf64d82f1123ba0bb50effd9d26";
       inputs.nixpkgs.follows = "nixpkgs-unstable";
     };
     codex = {
@@ -74,8 +75,8 @@
       inputs.nixpkgs.follows = "nixpkgs-unstable";
     };
     suzuha = {
-      # Keep compatible with Amane 544cbfc and the local patches. Newer Suzuha
-      # requires per-app audio APIs that upstream Amane does not yet provide.
+      # Keep compatible with the Amane pin and the local patches. Newer Suzuha
+      # requires per-app audio APIs that this Amane revision does not provide.
       url = "github:MystiaFin/suzuha/69f4f9c3aee484959528b5178c92a3d80d17e3da";
       flake = false;
     };
